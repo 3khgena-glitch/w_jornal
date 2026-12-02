@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, NavLink, useNavigate, useLocation } from 
 import {
   Dumbbell, Timer as TimerIcon, Calendar as CalendarIcon, Activity, Plus, Settings,
   Trash2, Edit2, Save, X, ChevronLeft, ChevronRight, Play, CheckCircle2,
-  ChevronUp, ChevronDown, Search, Copy, Download, Tag
+  ChevronUp, ChevronDown, Search, Copy, Download, Tag, Utensils, Barcode, Camera
 } from 'lucide-react';
 import Dexie, { Table } from 'dexie';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -17,20 +17,175 @@ export interface Workout { id: string; name: string; muscle?: string; items: Wor
 export interface Scheduled { id: string; date: string; workoutId: string; name?: string; items?: WorkoutItem[]; isCompleted: boolean; }
 export interface History { id: string; date: string; workoutId?: string; workoutName: string; duration: number; items: WorkoutItem[]; note?: string; }
 
+export interface CustomFood {
+  id: string;
+  name: string;
+  barcode?: string;
+  kcal100: number;
+  protein100: number;
+  fat100: number;
+  carbs100: number;
+}
+
+export interface FoodLogEntry {
+  id: string;
+  date: string;
+  name: string;
+  grams?: number;
+  kcal: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  source?: 'custom' | 'barcode' | 'manual';
+}
+
+export interface NutritionProfile {
+  sex: 'male' | 'female';
+  age: number;
+  height: number;
+  weight: number;
+  activity: number;
+  goal: 'cut' | 'maintain' | 'bulk';
+  proteinPerKg: number;
+  workoutBonusKcal: number;
+}
+
 export class WorkoutJournalDB extends Dexie {
   exercises!: Table<Exercise, string>;
   workouts!: Table<Workout, string>;
   scheduled!: Table<Scheduled, string>;
   history!: Table<History, string>;
+  foods!: Table<CustomFood, string>;
+  foodLogs!: Table<FoodLogEntry, string>;
+
   constructor() {
     super('WJornalDB_v7');
-    this.version(2).stores({ exercises: 'id, name, category, muscle', workouts: 'id, name, muscle', scheduled: 'id, date, workoutId', history: 'id, date, workoutId' });
+    this.version(2).stores({
+      exercises: 'id, name, category, muscle',
+      workouts: 'id, name, muscle',
+      scheduled: 'id, date, workoutId',
+      history: 'id, date, workoutId'
+    });
+    this.version(3).stores({
+      exercises: 'id, name, category, muscle',
+      workouts: 'id, name, muscle',
+      scheduled: 'id, date, workoutId',
+      history: 'id, date, workoutId',
+      foods: 'id, name, barcode',
+      foodLogs: 'id, date'
+    });
   }
 }
 export const db = new WorkoutJournalDB();
 
 const DEFAULT_MUSCLE_GROUPS = ['Груди', 'Ноги', 'Спина', 'Плечі', 'Руки', 'Загальна'];
 const MUSCLE_STORAGE_KEY = 'w_jornal_muscle_groups_v1';
+const NUTRITION_ENABLED_KEY = 'w_jornal_nutrition_enabled_v1';
+const NUTRITION_PROFILE_KEY = 'w_jornal_nutrition_profile_v1';
+
+const DEFAULT_NUTRITION_PROFILE: NutritionProfile = {
+  sex: 'male',
+  age: 32,
+  height: 178,
+  weight: 78,
+  activity: 1.375,
+  goal: 'maintain',
+  proteinPerKg: 1.8,
+  workoutBonusKcal: 250
+};
+
+const loadNutritionEnabled = (): boolean => {
+  try {
+    const raw = localStorage.getItem(NUTRITION_ENABLED_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+};
+
+const saveNutritionEnabled = (enabled: boolean) => {
+  localStorage.setItem(NUTRITION_ENABLED_KEY, String(enabled));
+  window.dispatchEvent(new Event('nutrition-settings-updated'));
+};
+
+const loadNutritionProfile = (): NutritionProfile => {
+  try {
+    const raw = localStorage.getItem(NUTRITION_PROFILE_KEY);
+    if (raw) return { ...DEFAULT_NUTRITION_PROFILE, ...JSON.parse(raw) };
+  } catch {}
+  return { ...DEFAULT_NUTRITION_PROFILE };
+};
+
+const saveNutritionProfile = (profile: NutritionProfile) => {
+  localStorage.setItem(NUTRITION_PROFILE_KEY, JSON.stringify(profile));
+  window.dispatchEvent(new Event('nutrition-settings-updated'));
+};
+
+export interface DayNutritionNorm {
+  bmr: number;
+  restKcal: number;
+  workoutKcal: number;
+  targetKcal: number;
+  protein: number;
+  fat: number;
+  carbs: number;
+  isTrainingDay: boolean;
+}
+
+export function calculateNutritionNorm(profile: NutritionProfile, isTrainingDay: boolean): DayNutritionNorm {
+  const safeWeight = Math.max(30, Number(profile.weight) || 70);
+  const safeHeight = Math.max(120, Number(profile.height) || 175);
+  const safeAge = Math.max(12, Number(profile.age) || 30);
+  const safeActivity = Number(profile.activity) || 1.375;
+
+  const sexOffset = profile.sex === 'male' ? 5 : -161;
+  const bmr = Math.round(10 * safeWeight + 6.25 * safeHeight - 5 * safeAge + sexOffset);
+  const tdee = bmr * safeActivity;
+
+  const goalFactor = profile.goal === 'cut' ? 0.85 : profile.goal === 'bulk' ? 1.15 : 1.0;
+  const restKcal = Math.max(1100, Math.round(tdee * goalFactor));
+  const bonus = Math.max(0, Number(profile.workoutBonusKcal) || 0);
+  const workoutKcal = restKcal + bonus;
+  const targetKcal = isTrainingDay ? workoutKcal : restKcal;
+
+  const proteinRate = Math.max(0.8, Math.min(3.5, Number(profile.proteinPerKg) || 1.8));
+  const protein = Math.round(safeWeight * proteinRate);
+  const fat = Math.max(25, Math.round((safeWeight * 0.9)));
+  const carbs = Math.max(0, Math.round((targetKcal - protein * 4 - fat * 9) / 4));
+
+  return { bmr, restKcal, workoutKcal, targetKcal, protein, fat, carbs, isTrainingDay };
+}
+
+function useNutritionSettings() {
+  const [enabled, setEnabled] = useState<boolean>(loadNutritionEnabled);
+  const [profile, setProfile] = useState<NutritionProfile>(loadNutritionProfile);
+
+  useEffect(() => {
+    const sync = () => {
+      setEnabled(loadNutritionEnabled());
+      setProfile(loadNutritionProfile());
+    };
+    window.addEventListener('nutrition-settings-updated', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('nutrition-settings-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  const toggleEnabled = (val?: boolean) => {
+    const next = typeof val === 'boolean' ? val : !enabled;
+    saveNutritionEnabled(next);
+    setEnabled(next);
+  };
+
+  const updateProfile = (next: NutritionProfile) => {
+    saveNutritionProfile(next);
+    setProfile(next);
+  };
+
+  return { nutritionEnabled: enabled, toggleNutritionEnabled, nutritionProfile: profile, updateNutritionProfile };
+}
 
 const loadStoredMuscleGroups = (): string[] => {
   try {
@@ -545,6 +700,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 // ==========================================
 function CalendarView() {
   const navigate = useNavigate();
+  const { nutritionEnabled, nutritionProfile } = useNutritionSettings();
   const nowObj = new Date();
   const todayStr = getLocalDateString(nowObj);
   const currentRealMonth = nowObj.getMonth();
@@ -638,6 +794,11 @@ function CalendarView() {
 
   const selectedPlans = scheduled?.filter(s => s.date === selectedDate) || [];
   const selectedHists = historyData?.filter(h => h.date === selectedDate) || [];
+  const dayNorm = useMemo(
+    () => calculateNutritionNorm(nutritionProfile, selectedPlans.length > 0 || selectedHists.length > 0),
+    [nutritionProfile, selectedPlans.length, selectedHists.length]
+  );
+
   const selectedDateFormatted = (() => {
     const [y, m, d] = selectedDate.split('-').map(Number);
     const wd = new Date(y, m - 1, d).toLocaleDateString('uk-UA', { weekday: 'short' });
@@ -657,7 +818,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.6</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.7</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -669,7 +830,7 @@ function CalendarView() {
         >Сьогодні</button>
       </div>
 
-      {/* ВКЛАДКА МІСЯЦЬ (ЧІТКА КОНТРАСТНА РІЗНИЦЯ МІЖ МІСЯЦЯМИ НАВІТЬ ПРИ 100% ТРЕНУВАНЬ) */}
+      {/* ВКЛАДКА МІСЯЦЬ */}
       {view === 'month' && (
         <div className="bg-white rounded-xl shadow-sm p-2.5 mx-0.5 touch-none border border-gray-200" onTouchStart={onMonthTouchStart} onTouchEnd={onMonthTouchEnd}>
           <div className="flex items-center gap-1.5 mb-2">
@@ -787,7 +948,7 @@ function CalendarView() {
         </div>
       )}
 
-      {/* ВКЛАДКА ТАБЛИЦЯ (ВИЩІ РЯДКИ h-16 + КАРТКА ОБРАНОГО ДНЯ) */}
+      {/* ВКЛАДКА ТАБЛИЦЯ + КАРТКА ОБРАНОГО ДНЯ */}
       {view === 'matrix' && (
         <div className="space-y-3">
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto relative touch-pan-y" onTouchStart={onMatrixTouchStart} onTouchEnd={onMatrixTouchEnd}>
@@ -856,6 +1017,25 @@ function CalendarView() {
               <span className="text-xs font-bold uppercase text-gray-500">{selectedDateFormatted}</span>
               <button onClick={() => setPlanModalDate(selectedDate)} className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1"><Plus size={14} /> План</button>
             </div>
+
+            {nutritionEnabled && (
+              <div className="mb-3 px-2.5 py-2 rounded-lg bg-amber-50/90 border border-amber-200 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-amber-700 block">
+                    КБЖУ ({dayNorm.isTrainingDay ? 'День тренування' : 'День відпочинку'})
+                  </span>
+                  <span className="font-mono font-bold text-gray-900">
+                    {dayNorm.targetKcal} ккал • Б {dayNorm.protein} / Ж {dayNorm.fat} / В {dayNorm.carbs}
+                  </span>
+                </div>
+                <button
+                  onClick={() => navigate('/nutrition', { state: { date: selectedDate } })}
+                  className="text-[11px] font-bold text-amber-800 bg-white px-2 py-1 rounded border border-amber-300 shrink-0"
+                >
+                  Журнал
+                </button>
+              </div>
+            )}
 
             {selectedPlans.length === 0 && selectedHists.length === 0 && (
               <div className="py-3 text-center">
@@ -1391,7 +1571,742 @@ function Timers() {
 }
 
 // ==========================================
-// 8. ДАНІ ТА ЕКСПОРТ ДЛЯ АНАЛІЗУ (CSV + JSON) + ІНСТРУКЦІЯ
+// 8. ХАРЧУВАННЯ (КБЖУ, ПРОФІЛЬ, ВЛАСНА БАЗА, ШТРИХ-КОД, РУЧНИЙ ВВІД)
+// ==========================================
+function NutritionView() {
+  const location = useLocation();
+  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutritionSettings();
+  const todayStr = getLocalDateString(new Date());
+
+  const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
+  const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
+  const [entryMode, setEntryMode] = useState<'custom' | 'barcode' | 'manual'>('custom');
+
+  const scheduled = useLiveQuery(() => db.scheduled.toArray());
+  const historyData = useLiveQuery(() => db.history.toArray());
+  const customFoods = useLiveQuery(() => db.foods.toArray());
+  const dayLogs = useLiveQuery(() => db.foodLogs.where('date').equals(selectedDate).toArray(), [selectedDate]);
+
+  // Ручне внесення
+  const [manualName, setManualName] = useState('');
+  const [manualKcal, setManualKcal] = useState('');
+  const [manualP, setManualP] = useState('');
+  const [manualF, setManualF] = useState('');
+  const [manualC, setManualC] = useState('');
+
+  // Власна база: вибір і додавання в раціон
+  const [foodSearch, setFoodSearch] = useState('');
+  const [selectedFoodId, setSelectedFoodId] = useState<string>('');
+  const [portionGrams, setPortionGrams] = useState('150');
+
+  // Створення нового продукту у власній базі
+  const [newFoodName, setNewFoodName] = useState('');
+  const [newFoodBarcode, setNewFoodBarcode] = useState('');
+  const [newFoodKcal, setNewFoodKcal] = useState('');
+  const [newFoodP, setNewFoodP] = useState('');
+  const [newFoodF, setNewFoodF] = useState('');
+  const [newFoodC, setNewFoodC] = useState('');
+
+  // Пошук за штрих-кодом або назвою (Open Food Facts)
+  const [barcodeQuery, setBarcodeQuery] = useState('');
+  const [nameQuery, setNameQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupError, setLookupError] = useState('');
+  const [lookupResults, setLookupResults] = useState<Array<{
+    name: string;
+    barcode?: string;
+    kcal100: number;
+    protein100: number;
+    fat100: number;
+    carbs100: number;
+  }>>([]);
+  const [scanGrams, setScanGrams] = useState('100');
+  const [scanningCamera, setScanningCamera] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  const stopCameraScan = () => {
+    setScanningCamera(false);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach(tr => tr.stop());
+      streamRef.current = null;
+    }
+  };
+
+  useEffect(() => () => stopCameraScan(), []);
+
+  const isTrainingDay = useMemo(
+    () => (scheduled?.some(s => s.date === selectedDate) || historyData?.some(h => h.date === selectedDate)) || false,
+    [scheduled, historyData, selectedDate]
+  );
+
+  const norm = useMemo(() => calculateNutritionNorm(nutritionProfile, isTrainingDay), [nutritionProfile, isTrainingDay]);
+
+  const eatenTotals = useMemo(() => {
+    return (dayLogs || []).reduce(
+      (acc, item) => ({
+        kcal: acc.kcal + (Number(item.kcal) || 0),
+        protein: acc.protein + (Number(item.protein) || 0),
+        fat: acc.fat + (Number(item.fat) || 0),
+        carbs: acc.carbs + (Number(item.carbs) || 0)
+      }),
+      { kcal: 0, protein: 0, fat: 0, carbs: 0 }
+    );
+  }, [dayLogs]);
+
+  const shiftDate = (days: number) => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + days);
+    setSelectedDate(getLocalDateString(dt));
+  };
+
+  const addLogEntry = async (entry: Omit<FoodLogEntry, 'id' | 'date'>) => {
+    await db.foodLogs.add({ id: generateId(), date: selectedDate, ...entry });
+  };
+
+  const handleManualSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const kcal = Number(manualKcal);
+    if (!kcal || kcal <= 0) return;
+    await addLogEntry({
+      name: manualName.trim() || 'Прийом їжі',
+      kcal: Math.round(kcal),
+      protein: Number(manualP) || 0,
+      fat: Number(manualF) || 0,
+      carbs: Number(manualC) || 0,
+      source: 'manual'
+    });
+    setManualName(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
+  };
+
+  const filteredCustomFoods = useMemo(
+    () => (customFoods || [])
+      .filter(f => f.name.toLowerCase().includes(foodSearch.toLowerCase()) || (f.barcode && f.barcode.includes(foodSearch.trim())))
+      .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA')),
+    [customFoods, foodSearch]
+  );
+
+  const activeCustomFood = useMemo(
+    () => customFoods?.find(f => f.id === selectedFoodId) || filteredCustomFoods[0] || null,
+    [customFoods, selectedFoodId, filteredCustomFoods]
+  );
+
+  const handleAddFromCustomFood = async () => {
+    if (!activeCustomFood) return;
+    const grams = Math.max(1, Number(portionGrams) || 100);
+    const factor = grams / 100;
+    await addLogEntry({
+      name: `${activeCustomFood.name} (${grams} г)`,
+      grams,
+      kcal: Math.round(activeCustomFood.kcal100 * factor),
+      protein: Number((activeCustomFood.protein100 * factor).toFixed(1)),
+      fat: Number((activeCustomFood.fat100 * factor).toFixed(1)),
+      carbs: Number((activeCustomFood.carbs100 * factor).toFixed(1)),
+      source: 'custom'
+    });
+  };
+
+  const handleCreateCustomFood = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newFoodName.trim()) return;
+    const kcal100 = Number(newFoodKcal) || 0;
+    await db.foods.add({
+      id: generateId(),
+      name: newFoodName.trim(),
+      barcode: newFoodBarcode.trim() || undefined,
+      kcal100,
+      protein100: Number(newFoodP) || 0,
+      fat100: Number(newFoodF) || 0,
+      carbs100: Number(newFoodC) || 0
+    });
+    setNewFoodName(''); setNewFoodBarcode(''); setNewFoodKcal(''); setNewFoodP(''); setNewFoodF(''); setNewFoodC('');
+  };
+
+  const lookupByBarcode = async (codeOverride?: string) => {
+    const code = (codeOverride ?? barcodeQuery).trim();
+    if (!code) return;
+    setLookupLoading(true);
+    setLookupError('');
+    setLookupResults([]);
+
+    // Спочатку перевіряємо власну базу за штрих-кодом
+    const localMatch = customFoods?.find(f => f.barcode && f.barcode.trim() === code);
+    if (localMatch) {
+      setLookupResults([{
+        name: localMatch.name,
+        barcode: localMatch.barcode,
+        kcal100: localMatch.kcal100,
+        protein100: localMatch.protein100,
+        fat100: localMatch.fat100,
+        carbs100: localMatch.carbs100
+      }]);
+      setLookupLoading(false);
+      return;
+    }
+
+    try {
+      const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`);
+      const json = await res.json();
+      if (json.status === 1 && json.product) {
+        const p = json.product;
+        const nut = p.nutriments || {};
+        const kcal100 = Math.round(Number(nut['energy-kcal_100g'] ?? (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)) || 0);
+        setLookupResults([{
+          name: p.product_name_uk || p.product_name || `Товар ${code}`,
+          barcode: code,
+          kcal100,
+          protein100: Number(Number(nut.proteins_100g || 0).toFixed(1)),
+          fat100: Number(Number(nut.fat_100g || 0).toFixed(1)),
+          carbs100: Number(Number(nut.carbohydrates_100g || 0).toFixed(1))
+        }]);
+      } else {
+        setLookupError('Продукт за цим штрих-кодом не знайдено. Можна внести вручну або зберегти у власну базу.');
+      }
+    } catch {
+      setLookupError('Немає з’єднання з базою штрих-кодів. Скористайтесь власною базою або ручним вводом.');
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const lookupByName = async () => {
+    const q = nameQuery.trim();
+    if (!q) return;
+    setLookupLoading(true);
+    setLookupError('');
+    setLookupResults([]);
+    try {
+      const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=8`);
+      const json = await res.json();
+      const products = Array.isArray(json.products) ? json.products : [];
+      const mapped = products
+        .map((p: any) => {
+          const nut = p.nutriments || {};
+          const kcal100 = Math.round(Number(nut['energy-kcal_100g'] ?? (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)) || 0);
+          return {
+            name: p.product_name_uk || p.product_name || '',
+            barcode: p.code || undefined,
+            kcal100,
+            protein100: Number(Number(nut.proteins_100g || 0).toFixed(1)),
+            fat100: Number(Number(nut.fat_100g || 0).toFixed(1)),
+            carbs100: Number(Number(nut.carbohydrates_100g || 0).toFixed(1))
+          };
+        })
+        .filter((item: any) => item.name);
+      if (mapped.length === 0) setLookupError('Нічого не знайдено.');
+      setLookupResults(mapped);
+    } catch {
+      setLookupError('Помилка пошуку в інтернеті.');
+    } finally {
+      setLookupLoading(false);
+    }
+  };
+
+  const startCameraScan = async () => {
+    const BarcodeDetectorCtor = (window as any).BarcodeDetector;
+    if (!BarcodeDetectorCtor || !navigator.mediaDevices?.getUserMedia) {
+      setLookupError('Камера/сканер штрих-кодів не підтримується у цьому браузері. Введіть цифри коду вручну.');
+      return;
+    }
+    try {
+      setLookupError('');
+      setScanningCamera(true);
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      const detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+      const tick = async () => {
+        if (!streamRef.current || !videoRef.current) return;
+        try {
+          const codes = await detector.detect(videoRef.current);
+          if (codes && codes.length > 0 && codes[0].rawValue) {
+            const found = String(codes[0].rawValue);
+            setBarcodeQuery(found);
+            stopCameraScan();
+            await lookupByBarcode(found);
+            return;
+          }
+        } catch {}
+        if (streamRef.current) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    } catch {
+      stopCameraScan();
+      setLookupError('Не вдалося відкрити камеру. Перевірте дозвіл або введіть штрих-код вручну.');
+    }
+  };
+
+  const saveResultToCustomDb = async (item: { name: string; barcode?: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
+    await db.foods.add({ id: generateId(), ...item });
+    alert(`«${item.name}» збережено у власну базу.`);
+  };
+
+  const addResultToDayLog = async (item: { name: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
+    const grams = Math.max(1, Number(scanGrams) || 100);
+    const factor = grams / 100;
+    await addLogEntry({
+      name: `${item.name} (${grams} г)`,
+      grams,
+      kcal: Math.round(item.kcal100 * factor),
+      protein: Number((item.protein100 * factor).toFixed(1)),
+      fat: Number((item.fat100 * factor).toFixed(1)),
+      carbs: Number((item.carbs100 * factor).toFixed(1)),
+      source: 'barcode'
+    });
+  };
+
+  return (
+    <div className="p-4 pb-24 space-y-4">
+      <div className="flex justify-between items-center">
+        <h2 className="text-2xl font-bold">Харчування</h2>
+        <button
+          type="button"
+          onClick={() => toggleNutritionEnabled()}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
+            nutritionEnabled
+              ? 'bg-emerald-600 text-white border-emerald-600'
+              : 'bg-gray-200 text-gray-700 border-gray-300'
+          }`}
+        >
+          {nutritionEnabled ? 'КБЖУ: Увімкнено' : 'КБЖУ: Вимкнено'}
+        </button>
+      </div>
+
+      {!nutritionEnabled ? (
+        <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm text-center space-y-3">
+          <div className="text-base font-bold text-gray-800">Розрахунок КБЖУ та норми калоражу вимкнено</div>
+          <p className="text-xs text-gray-500">
+            Усі дані профілю, власна база продуктів і записи раціону зберігаються. Увімкніть модуль, щоб бачити норму та вести облік.
+          </p>
+          <button
+            type="button"
+            onClick={() => toggleNutritionEnabled(true)}
+            className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm shadow-sm"
+          >
+            Увімкнути розрахунок КБЖУ
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Підвкладки */}
+          <div className="flex bg-gray-200 rounded-lg p-1 text-xs font-bold">
+            <button type="button" onClick={() => setSubTab('log')} className={`flex-1 py-2 rounded-md ${subTab === 'log' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+              Раціон дня
+            </button>
+            <button type="button" onClick={() => setSubTab('custom')} className={`flex-1 py-2 rounded-md ${subTab === 'custom' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+              Власна база ({customFoods?.length || 0})
+            </button>
+            <button type="button" onClick={() => setSubTab('profile')} className={`flex-1 py-2 rounded-md ${subTab === 'profile' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+              Профіль і норма
+            </button>
+          </div>
+
+          {subTab === 'log' && (
+            <div className="space-y-4">
+              {/* Вибір дати */}
+              <div className="bg-white p-3 rounded-xl border border-gray-200 flex items-center justify-between">
+                <button type="button" onClick={() => shiftDate(-1)} className="p-2 bg-gray-100 rounded-lg"><ChevronLeft size={16} /></button>
+                <div className="text-center">
+                  <div className="text-sm font-bold text-gray-900">{selectedDate === todayStr ? `Сьогодні (${selectedDate})` : selectedDate}</div>
+                  <div className={`text-[10px] font-bold uppercase ${isTrainingDay ? 'text-blue-600' : 'text-gray-500'}`}>
+                    {isTrainingDay ? 'День тренування' : 'День відпочинку'} • Норма {norm.targetKcal} ккал
+                  </div>
+                </div>
+                <button type="button" onClick={() => shiftDate(1)} className="p-2 bg-gray-100 rounded-lg"><ChevronRight size={16} /></button>
+              </div>
+
+              {/* Прогрес калорій та БЖУ */}
+              <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5">
+                <div className="flex justify-between items-baseline">
+                  <span className="text-xs font-bold uppercase text-gray-500">Калорії за день</span>
+                  <span className="font-mono text-sm font-bold text-gray-900">
+                    {Math.round(eatenTotals.kcal)} / {norm.targetKcal} ккал
+                  </span>
+                </div>
+                <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${eatenTotals.kcal > norm.targetKcal ? 'bg-orange-500' : 'bg-blue-600'}`}
+                    style={{ width: `${Math.min(100, Math.round((eatenTotals.kcal / Math.max(1, norm.targetKcal)) * 100))}%` }}
+                  />
+                </div>
+                <div className="text-[11px] text-gray-500 flex justify-between">
+                  <span>Залишок: <b>{norm.targetKcal - Math.round(eatenTotals.kcal)} ккал</b></span>
+                  <span>Відпочинок: {norm.restKcal} • Тренування: {norm.workoutKcal}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2 pt-1 text-center text-xs">
+                  <div className="bg-blue-50/70 rounded-lg p-2 border border-blue-100">
+                    <div className="text-[10px] font-bold text-blue-700 uppercase">Білки</div>
+                    <div className="font-mono font-bold text-gray-900">{eatenTotals.protein.toFixed(0)} / {norm.protein} г</div>
+                  </div>
+                  <div className="bg-amber-50/70 rounded-lg p-2 border border-amber-100">
+                    <div className="text-[10px] font-bold text-amber-700 uppercase">Жири</div>
+                    <div className="font-mono font-bold text-gray-900">{eatenTotals.fat.toFixed(0)} / {norm.fat} г</div>
+                  </div>
+                  <div className="bg-emerald-50/70 rounded-lg p-2 border border-emerald-100">
+                    <div className="text-[10px] font-bold text-emerald-700 uppercase">Вуглеводи</div>
+                    <div className="font-mono font-bold text-gray-900">{eatenTotals.carbs.toFixed(0)} / {norm.carbs} г</div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Перемикач способу внесення */}
+              <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+                <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl text-[11px] font-bold">
+                  <button type="button" onClick={() => setEntryMode('custom')} className={`py-2 rounded-lg ${entryMode === 'custom' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                    Власна база
+                  </button>
+                  <button type="button" onClick={() => setEntryMode('barcode')} className={`py-2 rounded-lg ${entryMode === 'barcode' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                    Штрих-код / Пошук
+                  </button>
+                  <button type="button" onClick={() => setEntryMode('manual')} className={`py-2 rounded-lg ${entryMode === 'manual' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                    Ручний ввід
+                  </button>
+                </div>
+
+                {entryMode === 'custom' && (
+                  <div className="space-y-2.5">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-2.5 text-gray-400" size={16} />
+                      <input
+                        value={foodSearch}
+                        onChange={e => setFoodSearch(e.target.value)}
+                        placeholder="Пошук у власній базі..."
+                        className="w-full pl-9 pr-3 py-2 border rounded-lg bg-gray-50 text-sm"
+                      />
+                    </div>
+                    {filteredCustomFoods.length === 0 ? (
+                      <div className="text-xs text-gray-400 text-center py-3">
+                        Власна база порожня. Додайте продукти у вкладці <b>«Власна база»</b> або знайдіть за штрих-кодом.
+                      </div>
+                    ) : (
+                      <>
+                        <select
+                          value={activeCustomFood?.id || ''}
+                          onChange={e => setSelectedFoodId(e.target.value)}
+                          className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm font-medium"
+                        >
+                          {filteredCustomFoods.map(f => (
+                            <option key={f.id} value={f.id}>
+                              {f.name} ({f.kcal100} ккал / 100г • Б {f.protein100} / Ж {f.fat100} / В {f.carbs100})
+                            </option>
+                          ))}
+                        </select>
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            value={portionGrams}
+                            onChange={e => setPortionGrams(e.target.value)}
+                            placeholder="Грами"
+                            className="w-28 p-2.5 border rounded-lg bg-gray-50 text-sm font-mono font-bold text-center"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleAddFromCustomFood}
+                            className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm"
+                          >
+                            Додати в раціон
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {entryMode === 'barcode' && (
+                  <div className="space-y-2.5">
+                    <div className="flex gap-1.5">
+                      <input
+                        value={barcodeQuery}
+                        onChange={e => setBarcodeQuery(e.target.value)}
+                        placeholder="Штрих-код (напр. 48200...)"
+                        className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                      />
+                      <button type="button" onClick={() => lookupByBarcode()} className="px-3 bg-blue-600 text-white rounded-lg font-bold text-xs flex items-center gap-1">
+                        <Barcode size={15} /> Знайти
+                      </button>
+                      <button type="button" onClick={scanningCamera ? stopCameraScan : startCameraScan} className="px-3 bg-gray-100 border text-gray-800 rounded-lg font-bold text-xs flex items-center gap-1">
+                        <Camera size={15} /> {scanningCamera ? 'Стоп' : 'Скан'}
+                      </button>
+                    </div>
+
+                    {scanningCamera && (
+                      <div className="rounded-xl overflow-hidden border bg-black">
+                        <video ref={videoRef} className="w-full max-h-48 object-cover" playsInline muted />
+                      </div>
+                    )}
+
+                    <div className="flex gap-1.5">
+                      <input
+                        value={nameQuery}
+                        onChange={e => setNameQuery(e.target.value)}
+                        placeholder="Або пошук за назвою продукту..."
+                        className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm"
+                      />
+                      <button type="button" onClick={lookupByName} className="px-3.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold text-xs">
+                        Пошук
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2 text-xs text-gray-600">
+                      <span>Порція (г):</span>
+                      <input
+                        type="number"
+                        value={scanGrams}
+                        onChange={e => setScanGrams(e.target.value)}
+                        className="w-24 p-1.5 border rounded-lg bg-gray-50 font-mono font-bold text-center"
+                      />
+                    </div>
+
+                    {lookupLoading && <div className="text-xs text-gray-500 text-center py-2">Пошук...</div>}
+                    {lookupError && <div className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">{lookupError}</div>}
+
+                    <div className="space-y-2 max-h-60 overflow-y-auto">
+                      {lookupResults.map((res, idx) => (
+                        <div key={idx} className="p-2.5 bg-gray-50 border rounded-xl space-y-2">
+                          <div className="text-xs font-bold text-gray-900">{res.name}</div>
+                          <div className="text-[11px] font-mono text-gray-600">
+                            На 100 г: {res.kcal100} ккал • Б {res.protein100} / Ж {res.fat100} / В {res.carbs100}
+                          </div>
+                          <div className="flex gap-2">
+                            <button type="button" onClick={() => addResultToDayLog(res)} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold">
+                              У раціон
+                            </button>
+                            <button type="button" onClick={() => saveResultToCustomDb(res)} className="px-3 py-2 bg-white border rounded-lg text-xs font-bold text-gray-700">
+                              У власну базу
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {entryMode === 'manual' && (
+                  <form onSubmit={handleManualSubmit} className="space-y-2.5">
+                    <input
+                      value={manualName}
+                      onChange={e => setManualName(e.target.value)}
+                      placeholder="Назва (необов'язково, напр. Обід)"
+                      className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="number"
+                        step="any"
+                        required
+                        value={manualKcal}
+                        onChange={e => setManualKcal(e.target.value)}
+                        placeholder="Ккал *"
+                        className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono font-bold"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={manualP}
+                        onChange={e => setManualP(e.target.value)}
+                        placeholder="Білки (г)"
+                        className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={manualF}
+                        onChange={e => setManualF(e.target.value)}
+                        placeholder="Жири (г)"
+                        className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={manualC}
+                        onChange={e => setManualC(e.target.value)}
+                        placeholder="Вуглеводи (г)"
+                        className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                      />
+                    </div>
+                    <button type="submit" className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                      Записати в раціон
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Записи за день */}
+              <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
+                <div className="text-xs font-bold uppercase text-gray-500">Записи за {selectedDate}</div>
+                {(!dayLogs || dayLogs.length === 0) ? (
+                  <div className="text-xs text-gray-400 py-3 text-center">Записів за цей день ще немає</div>
+                ) : (
+                  dayLogs.map(log => (
+                    <div key={log.id} className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border border-gray-100">
+                      <div className="pr-2">
+                        <div className="text-xs font-bold text-gray-900">{log.name}</div>
+                        <div className="text-[11px] font-mono text-gray-500">
+                          {log.kcal} ккал • Б {log.protein} / Ж {log.fat} / В {log.carbs}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => db.foodLogs.delete(log.id)}
+                        className="p-2 text-red-500 bg-red-50 rounded-lg shrink-0"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {subTab === 'custom' && (
+            <div className="space-y-4">
+              <form onSubmit={handleCreateCustomFood} className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5">
+                <div className="text-xs font-bold uppercase text-gray-500">Новий продукт / страва (на 100 г)</div>
+                <input
+                  value={newFoodName}
+                  onChange={e => setNewFoodName(e.target.value)}
+                  required
+                  placeholder="Назва продукту або страви *"
+                  className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm font-medium"
+                />
+                <input
+                  value={newFoodBarcode}
+                  onChange={e => setNewFoodBarcode(e.target.value)}
+                  placeholder="Штрих-код (необов'язково)"
+                  className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input type="number" step="any" required value={newFoodKcal} onChange={e => setNewFoodKcal(e.target.value)} placeholder="Ккал / 100г *" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
+                  <input type="number" step="any" value={newFoodP} onChange={e => setNewFoodP(e.target.value)} placeholder="Білки / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
+                  <input type="number" step="any" value={newFoodF} onChange={e => setNewFoodF(e.target.value)} placeholder="Жири / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
+                  <input type="number" step="any" value={newFoodC} onChange={e => setNewFoodC(e.target.value)} placeholder="Вуглеводи / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
+                </div>
+                <button type="submit" className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                  Зберегти у власну базу
+                </button>
+              </form>
+
+              <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
+                <div className="text-xs font-bold uppercase text-gray-500">Збережені продукти</div>
+                {(!customFoods || customFoods.length === 0) ? (
+                  <div className="text-xs text-gray-400 py-3 text-center">Поки що немає збережених продуктів</div>
+                ) : (
+                  customFoods
+                    .slice()
+                    .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA'))
+                    .map(f => (
+                      <div key={f.id} className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border">
+                        <div>
+                          <div className="text-xs font-bold text-gray-900">{f.name} {f.barcode ? <span className="font-mono text-gray-400">#{f.barcode}</span> : null}</div>
+                          <div className="text-[11px] font-mono text-gray-500">{f.kcal100} ккал • Б {f.protein100} / Ж {f.fat100} / В {f.carbs100}</div>
+                        </div>
+                        <button type="button" onClick={() => db.foods.delete(f.id)} className="p-2 text-red-500 bg-red-50 rounded-lg">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {subTab === 'profile' && (
+            <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
+              <div className="text-xs font-bold uppercase text-gray-500">Калькулятор профілю</div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateNutritionProfile({ ...nutritionProfile, sex: 'male' })}
+                  className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'male' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                >
+                  Чоловік
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateNutritionProfile({ ...nutritionProfile, sex: 'female' })}
+                  className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'female' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                >
+                  Жінка
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вік</label>
+                  <input type="number" value={nutritionProfile.age} onChange={e => updateNutritionProfile({ ...nutritionProfile, age: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Зріст (см)</label>
+                  <input type="number" value={nutritionProfile.height} onChange={e => updateNutritionProfile({ ...nutritionProfile, height: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вага (кг)</label>
+                  <input type="number" step="0.1" value={nutritionProfile.weight} onChange={e => updateNutritionProfile({ ...nutritionProfile, weight: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                </div>
+              </div>
+
+              <div className="text-xs">
+                <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Побутова активність</label>
+                <select
+                  value={nutritionProfile.activity}
+                  onChange={e => updateNutritionProfile({ ...nutritionProfile, activity: Number(e.target.value) })}
+                  className="w-full p-2.5 border rounded-lg bg-gray-50 font-medium"
+                >
+                  <option value={1.2}>Сидячий спосіб життя (×1.2)</option>
+                  <option value={1.375}>Легка активність (×1.375)</option>
+                  <option value={1.55}>Помірна активність (×1.55)</option>
+                  <option value={1.725}>Висока активність (×1.725)</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
+                {(['cut', 'maintain', 'bulk'] as const).map(g => {
+                  const labels = { cut: 'Схуднення -15%', maintain: 'Підтримка', bulk: 'Набір +15%' };
+                  return (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => updateNutritionProfile({ ...nutritionProfile, goal: g })}
+                      className={`py-2 px-1.5 rounded-xl border text-[11px] ${nutritionProfile.goal === g ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                    >
+                      {labels[g]}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Білок (г / кг ваги)</label>
+                  <input type="number" step="0.1" value={nutritionProfile.proteinPerKg} onChange={e => updateNutritionProfile({ ...nutritionProfile, proteinPerKg: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Бонус ккал у день трен.</label>
+                  <input type="number" step="10" value={nutritionProfile.workoutBonusKcal} onChange={e => updateNutritionProfile({ ...nutritionProfile, workoutBonusKcal: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                </div>
+              </div>
+
+              <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-xs space-y-1">
+                <div className="font-bold text-blue-900">Розраховані орієнтири (BMR: {norm.bmr} ккал):</div>
+                <div className="font-mono text-gray-800">День відпочинку: <b>{norm.restKcal} ккал</b></div>
+                <div className="font-mono text-gray-800">День тренування: <b>{norm.workoutKcal} ккал</b></div>
+                <div className="font-mono text-gray-700">Макроси: Б {norm.protein} г • Ж {norm.fat} г • В {norm.carbs} г</div>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ==========================================
+// 9. ДАНІ ТА ЕКСПОРТ ДЛЯ АНАЛІЗУ (CSV + JSON) + ІНСТРУКЦІЯ
 // ==========================================
 function UserGuideModal({ onClose }: { onClose: () => void }) {
   return (
@@ -1448,20 +2363,27 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
             </p>
           </div>
 
+          <div>
+            <div className="font-bold text-gray-900 mb-1">5. Харчування та КБЖУ</div>
+            <p>
+              Модуль можна увімкнути або вимкнути перемикачем угорі вкладки. Розраховує норму для дня відпочинку та дня тренування, підтримує власну базу продуктів, пошук за штрих-кодом/назвою та ручне внесення.
+            </p>
+          </div>
+
           <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
-            <div className="font-bold text-amber-900 mb-1">5. Резервне копіювання (Бекап)</div>
+            <div className="font-bold text-amber-900 mb-1">6. Резервне копіювання (Бекап)</div>
             <p className="mb-1.5">
               Усі дані зберігаються <b>тільки в пам'яті вашого телефону</b> без серверів і реєстрації. Якщо очистити кеш браузера або видалити іконку — історія зітреться.
             </p>
             <ul className="list-disc pl-4 space-y-1 text-xs text-amber-950">
               <li>
-                <b>Зберегти копію:</b> натисніть <b>«Вивантажити бекап»</b> у цьому розділі. Збережеться файл <code>w_jornal_backup_РРРР-ММ-ДД.json</code> (на iPhone підтвердіть «Завантажити» і шукайте в додатку «Файли» → «Завантаження»).
+                <b>Зберегти копію:</b> натисніть <b>«Вивантажити бекап»</b> у цьому розділі. Збережеться файл <code>w_jornal_backup_РРРР-ММ-ДД.json</code>.
               </li>
               <li>
-                <b>Відновити базу:</b> натисніть <b>«Відновлення з файлу JSON»</b> та оберіть збережений файл. Увага: він повністю перезапише поточні дані на телефоні.
+                <b>Відновити базу:</b> натисніть <b>«Відновлення з файлу JSON»</b> та оберіть збережений файл.
               </li>
               <li>
-                <b>Аналіз прогресу:</b> блок <b>CSV</b> вивантажує таблицю для Excel або копіює текстовий звіт для аналізу тренувань у чаті.
+                <b>Аналіз прогресу:</b> блок <b>CSV</b> вивантажує таблицю для Excel або копіює текстовий звіт.
               </li>
             </ul>
           </div>
@@ -1559,7 +2481,11 @@ function DataSync() {
       workouts: await db.workouts.toArray(),
       scheduled: await db.scheduled.toArray(),
       history: await db.history.toArray(),
-      muscleGroups: loadStoredMuscleGroups()
+      foods: await db.foods.toArray(),
+      foodLogs: await db.foodLogs.toArray(),
+      muscleGroups: loadStoredMuscleGroups(),
+      nutritionEnabled: loadNutritionEnabled(),
+      nutritionProfile: loadNutritionProfile()
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -1580,15 +2506,22 @@ function DataSync() {
         }
         if (!window.confirm('Замінити всі поточні дані на дані з файлу?')) return;
         if (Array.isArray(data.muscleGroups)) saveStoredMuscleGroups(data.muscleGroups);
-        await db.transaction('rw', db.exercises, db.workouts, db.scheduled, db.history, async () => {
+        if (typeof data.nutritionEnabled === 'boolean') saveNutritionEnabled(data.nutritionEnabled);
+        if (data.nutritionProfile && typeof data.nutritionProfile === 'object') saveNutritionProfile(data.nutritionProfile);
+
+        await db.transaction('rw', db.exercises, db.workouts, db.scheduled, db.history, db.foods, db.foodLogs, async () => {
           await db.exercises.clear();
           await db.workouts.clear();
           await db.scheduled.clear();
           await db.history.clear();
+          await db.foods.clear();
+          await db.foodLogs.clear();
           await db.exercises.bulkAdd(data.exercises);
           await db.workouts.bulkAdd(data.workouts);
           if (Array.isArray(data.scheduled)) await db.scheduled.bulkAdd(data.scheduled);
           if (Array.isArray(data.history)) await db.history.bulkAdd(data.history);
+          if (Array.isArray(data.foods)) await db.foods.bulkAdd(data.foods);
+          if (Array.isArray(data.foodLogs)) await db.foodLogs.bulkAdd(data.foodLogs);
         });
         alert('Дані успішно відновлено!');
         window.location.reload();
@@ -1658,8 +2591,9 @@ function DataSync() {
     </div>
   );
 }
+
 // ==========================================
-// 9. НАВІГАЦІЯ ТА ІНІЦІАЛІЗАЦІЯ
+// 10. НАВІГАЦІЯ ТА ІНІЦІАЛІЗАЦІЯ
 // ==========================================
 export default function App() {
   useEffect(() => {
@@ -1687,14 +2621,28 @@ export default function App() {
             <Route path="/workouts" element={<Workouts />} />
             <Route path="/exercises" element={<Exercises />} />
             <Route path="/timer" element={<Timers />} />
+            <Route path="/nutrition" element={<NutritionView />} />
             <Route path="/data" element={<DataSync />} />
           </Routes>
-          <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-2 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
-            <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/5 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}><CalendarIcon size={22} /><span className="text-[9px] mt-1 font-bold uppercase">План</span></NavLink>
-            <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/5 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}><Activity size={22} /><span className="text-[9px] mt-1 font-bold uppercase">Тренування</span></NavLink>
-            <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/5 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}><Dumbbell size={22} /><span className="text-[9px] mt-1 font-bold uppercase">Вправи</span></NavLink>
-            <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/5 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}><TimerIcon size={22} /><span className="text-[9px] mt-1 font-bold uppercase">Таймер</span></NavLink>
-            <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/5 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}><Settings size={22} /><span className="text-[9px] mt-1 font-bold uppercase">Дані</span></NavLink>
+          <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
+            <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
+            </NavLink>
+            <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
+            </NavLink>
+            <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
+            </NavLink>
+            <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
+            </NavLink>
+            <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
+            </NavLink>
+            <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+              <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
+            </NavLink>
           </nav>
         </div>
       </TimerProvider>
