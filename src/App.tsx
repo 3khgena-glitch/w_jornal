@@ -242,7 +242,7 @@ function useNutritionSettings() {
     setProfile(next);
   };
 
-  return { nutritionEnabled: enabled, toggleNutritionEnabled, nutritionProfile: profile, updateProfile };
+  return { nutritionEnabled: enabled, toggleEnabled, nutritionProfile: profile, updateProfile };
 }
 
 const loadStoredMuscleGroups = (): string[] => {
@@ -1630,6 +1630,7 @@ function NutritionView() {
   const nutritionProfile = nutritionSettings.nutritionProfile;
   const updateNutritionProfile = nutritionSettings.updateNutritionProfile;
   const toggleNutrition = (val?: boolean) => nutritionSettings.toggleEnabled(val);
+  const todayStr = getLocalDateString(new Date());
 
   const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
   const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
@@ -1912,7 +1913,7 @@ function NutritionView() {
         <h2 className="text-2xl font-bold">Харчування</h2>
         <button
           type="button"
-          onClick={() => handleToggleNutrition()}
+          onClick={() => toggleNutrition()}
           className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
             nutritionEnabled
               ? 'bg-emerald-600 text-white border-emerald-600'
@@ -1931,7 +1932,7 @@ function NutritionView() {
           </p>
           <button
             type="button"
-            onClick={() => handleToggleNutrition(true)}
+            onClick={() => toggleNutrition(true)}
             className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm shadow-sm"
           >
             Увімкнути розрахунок КБЖУ
