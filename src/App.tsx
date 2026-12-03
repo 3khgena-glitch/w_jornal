@@ -163,20 +163,34 @@ const loadNutritionEnabled = (): boolean => {
 
 const saveNutritionEnabled = (enabled: boolean) => {
   safeSetStorage(NUTRITION_ENABLED_KEY, String(enabled));
-  window.dispatchEvent(new Event('nutrition-settings-updated'));
+  window.dispatchEvent(new CustomEvent('nutrition-enabled-updated', { detail: enabled }));
 };
 
 const loadNutritionProfile = (): NutritionProfile => {
   try {
     const raw = safeGetStorage(NUTRITION_PROFILE_KEY);
-    if (raw) return { ...DEFAULT_NUTRITION_PROFILE, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return {
+          sex: parsed.sex === 'female' ? 'female' : 'male',
+          age: Number(parsed.age) > 0 ? Number(parsed.age) : DEFAULT_NUTRITION_PROFILE.age,
+          height: Number(parsed.height) > 0 ? Number(parsed.height) : DEFAULT_NUTRITION_PROFILE.height,
+          weight: Number(parsed.weight) > 0 ? Number(parsed.weight) : DEFAULT_NUTRITION_PROFILE.weight,
+          activity: Number(parsed.activity) > 0 ? Number(parsed.activity) : DEFAULT_NUTRITION_PROFILE.activity,
+          goal: parsed.goal === 'cut' || parsed.goal === 'bulk' ? parsed.goal : 'maintain',
+          proteinPerKg: Number(parsed.proteinPerKg) > 0 ? Number(parsed.proteinPerKg) : DEFAULT_NUTRITION_PROFILE.proteinPerKg,
+          workoutBonusKcal: Number(parsed.workoutBonusKcal) >= 0 ? Number(parsed.workoutBonusKcal) : DEFAULT_NUTRITION_PROFILE.workoutBonusKcal
+        };
+      }
+    }
   } catch {}
   return { ...DEFAULT_NUTRITION_PROFILE };
 };
 
 const saveNutritionProfile = (profile: NutritionProfile) => {
   safeSetStorage(NUTRITION_PROFILE_KEY, JSON.stringify(profile));
-  window.dispatchEvent(new Event('nutrition-settings-updated'));
+  window.dispatchEvent(new CustomEvent('nutrition-profile-updated', { detail: profile }));
 };
 
 export interface DayNutritionNorm {
@@ -219,27 +233,38 @@ function useNutritionSettings() {
   const [profile, setProfile] = useState<NutritionProfile>(loadNutritionProfile);
 
   useEffect(() => {
-    const sync = () => {
-      setEnabled(loadNutritionEnabled());
-      setProfile(loadNutritionProfile());
+    const onEnabled = (e: Event) => {
+      const detail = (e as CustomEvent<boolean>).detail;
+      setEnabled(typeof detail === 'boolean' ? detail : loadNutritionEnabled());
     };
-    window.addEventListener('nutrition-settings-updated', sync);
-    window.addEventListener('storage', sync);
+    const onProfile = (e: Event) => {
+      const detail = (e as CustomEvent<NutritionProfile>).detail;
+      if (detail && typeof detail === 'object') setProfile(detail);
+      else setProfile(loadNutritionProfile());
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === NUTRITION_ENABLED_KEY) setEnabled(loadNutritionEnabled());
+      if (e.key === NUTRITION_PROFILE_KEY) setProfile(loadNutritionProfile());
+    };
+    window.addEventListener('nutrition-enabled-updated', onEnabled);
+    window.addEventListener('nutrition-profile-updated', onProfile);
+    window.addEventListener('storage', onStorage);
     return () => {
-      window.removeEventListener('nutrition-settings-updated', sync);
-      window.removeEventListener('storage', sync);
+      window.removeEventListener('nutrition-enabled-updated', onEnabled);
+      window.removeEventListener('nutrition-profile-updated', onProfile);
+      window.removeEventListener('storage', onStorage);
     };
   }, []);
 
   const toggleEnabled = (val?: boolean) => {
     const next = typeof val === 'boolean' ? val : !enabled;
-    saveNutritionEnabled(next);
     setEnabled(next);
+    saveNutritionEnabled(next);
   };
 
   const updateProfile = (next: NutritionProfile) => {
-    saveNutritionProfile(next);
     setProfile(next);
+    saveNutritionProfile(next);
   };
 
   return { nutritionEnabled: enabled, toggleEnabled, nutritionProfile: profile, updateProfile };
@@ -876,7 +901,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.9</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.0</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -1636,6 +1661,48 @@ function NutritionView() {
   const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
   const [entryMode, setEntryMode] = useState<'custom' | 'barcode' | 'manual'>('custom');
 
+  // Локальні рядкові стани полів профілю для плавного редагування без скидання
+  const [ageInput, setAgeInput] = useState<string>(() => String(nutritionProfile.age));
+  const [heightInput, setHeightInput] = useState<string>(() => String(nutritionProfile.height));
+  const [weightInput, setWeightInput] = useState<string>(() => String(nutritionProfile.weight));
+  const [proteinInput, setProteinInput] = useState<string>(() => String(nutritionProfile.proteinPerKg));
+  const [bonusInput, setBonusInput] = useState<string>(() => String(nutritionProfile.workoutBonusKcal));
+
+  const patchProfile = (patch: Partial<NutritionProfile>) => {
+    updateNutritionProfile({ ...nutritionProfile, ...patch });
+  };
+
+  const handleNumericField = (
+    raw: string,
+    setStr: (s: string) => void,
+    field: keyof NutritionProfile,
+    minVal: number
+  ) => {
+    const normalized = raw.replace(',', '.');
+    setStr(normalized);
+    if (normalized.trim() === '') return;
+    const parsed = Number(normalized);
+    if (!Number.isNaN(parsed) && parsed >= minVal) {
+      patchProfile({ [field]: parsed } as Partial<NutritionProfile>);
+    }
+  };
+
+  const handleNumericBlur = (
+    currentStr: string,
+    setStr: (s: string) => void,
+    fallbackVal: number,
+    minVal: number,
+    field: keyof NutritionProfile
+  ) => {
+    const parsed = Number(currentStr.replace(',', '.'));
+    if (currentStr.trim() === '' || Number.isNaN(parsed) || parsed < minVal) {
+      setStr(String(fallbackVal));
+    } else {
+      setStr(String(parsed));
+      patchProfile({ [field]: parsed } as Partial<NutritionProfile>);
+    }
+  };
+
   const scheduled = useLiveQuery(() => db.scheduled.toArray());
   const historyData = useLiveQuery(() => db.history.toArray());
   const customFoods = useLiveQuery(() => db.foods.toArray());
@@ -2265,14 +2332,14 @@ function NutritionView() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => updateNutritionProfile({ ...nutritionProfile, sex: 'male' })}
+                  onClick={() => patchProfile({ sex: 'male' })}
                   className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'male' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
                 >
                   Чоловік
                 </button>
                 <button
                   type="button"
-                  onClick={() => updateNutritionProfile({ ...nutritionProfile, sex: 'female' })}
+                  onClick={() => patchProfile({ sex: 'female' })}
                   className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'female' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
                 >
                   Жінка
@@ -2282,29 +2349,50 @@ function NutritionView() {
               <div className="grid grid-cols-3 gap-2 text-xs">
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вік</label>
-                  <input type="number" value={nutritionProfile.age} onChange={e => updateNutritionProfile({ ...nutritionProfile, age: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={ageInput}
+                    onChange={e => handleNumericField(e.target.value, setAgeInput, 'age', 12)}
+                    onBlur={() => handleNumericBlur(ageInput, setAgeInput, nutritionProfile.age, 12, 'age')}
+                    className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
+                  />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Зріст (см)</label>
-                  <input type="number" value={nutritionProfile.height} onChange={e => updateNutritionProfile({ ...nutritionProfile, height: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={heightInput}
+                    onChange={e => handleNumericField(e.target.value, setHeightInput, 'height', 120)}
+                    onBlur={() => handleNumericBlur(heightInput, setHeightInput, nutritionProfile.height, 120, 'height')}
+                    className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
+                  />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вага (кг)</label>
-                  <input type="number" step="0.1" value={nutritionProfile.weight} onChange={e => updateNutritionProfile({ ...nutritionProfile, weight: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={weightInput}
+                    onChange={e => handleNumericField(e.target.value, setWeightInput, 'weight', 30)}
+                    onBlur={() => handleNumericBlur(weightInput, setWeightInput, nutritionProfile.weight, 30, 'weight')}
+                    className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
+                  />
                 </div>
               </div>
 
               <div className="text-xs">
                 <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Побутова активність</label>
                 <select
-                  value={nutritionProfile.activity}
-                  onChange={e => updateNutritionProfile({ ...nutritionProfile, activity: Number(e.target.value) })}
+                  value={String(nutritionProfile.activity)}
+                  onChange={e => patchProfile({ activity: Number(e.target.value) })}
                   className="w-full p-2.5 border rounded-lg bg-gray-50 font-medium"
                 >
-                  <option value={1.2}>Сидячий спосіб життя (×1.2)</option>
-                  <option value={1.375}>Легка активність (×1.375)</option>
-                  <option value={1.55}>Помірна активність (×1.55)</option>
-                  <option value={1.725}>Висока активність (×1.725)</option>
+                  <option value="1.2">Сидячий спосіб життя (×1.2)</option>
+                  <option value="1.375">Легка активність (×1.375)</option>
+                  <option value="1.55">Помірна активність (×1.55)</option>
+                  <option value="1.725">Висока активність (×1.725)</option>
                 </select>
               </div>
 
@@ -2315,7 +2403,7 @@ function NutritionView() {
                     <button
                       key={g}
                       type="button"
-                      onClick={() => updateNutritionProfile({ ...nutritionProfile, goal: g })}
+                      onClick={() => patchProfile({ goal: g })}
                       className={`py-2 px-1.5 rounded-xl border text-[11px] ${nutritionProfile.goal === g ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
                     >
                       {labels[g]}
@@ -2327,11 +2415,25 @@ function NutritionView() {
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Білок (г / кг ваги)</label>
-                  <input type="number" step="0.1" value={nutritionProfile.proteinPerKg} onChange={e => updateNutritionProfile({ ...nutritionProfile, proteinPerKg: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={proteinInput}
+                    onChange={e => handleNumericField(e.target.value, setProteinInput, 'proteinPerKg', 0.8)}
+                    onBlur={() => handleNumericBlur(proteinInput, setProteinInput, nutritionProfile.proteinPerKg, 0.8, 'proteinPerKg')}
+                    className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
+                  />
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Бонус ккал у день трен.</label>
-                  <input type="number" step="10" value={nutritionProfile.workoutBonusKcal} onChange={e => updateNutritionProfile({ ...nutritionProfile, workoutBonusKcal: Number(e.target.value) })} className="w-full p-2 border rounded-lg bg-gray-50 font-mono" />
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={bonusInput}
+                    onChange={e => handleNumericField(e.target.value, setBonusInput, 'workoutBonusKcal', 0)}
+                    onBlur={() => handleNumericBlur(bonusInput, setBonusInput, nutritionProfile.workoutBonusKcal, 0, 'workoutBonusKcal')}
+                    className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
+                  />
                 </div>
               </div>
 
