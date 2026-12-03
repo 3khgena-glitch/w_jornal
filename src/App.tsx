@@ -904,7 +904,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.1</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.2</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -1713,16 +1713,22 @@ function NutritionView() {
   const customFoods = useLiveQuery(() => db.foods.toArray());
   const dayLogs = useLiveQuery(() => db.foodLogs.where('date').equals(selectedDate).toArray(), [selectedDate]);
 
+  // Ручний ввід
   const [manualName, setManualName] = useState('');
+  const [manualGrams, setManualGrams] = useState('');
   const [manualKcal, setManualKcal] = useState('');
   const [manualP, setManualP] = useState('');
   const [manualF, setManualF] = useState('');
   const [manualC, setManualC] = useState('');
+  const [manualSaveToCustom, setManualSaveToCustom] = useState(false);
+  const [manualStatus, setManualStatus] = useState('');
 
+  // Власна база
   const [foodSearch, setFoodSearch] = useState('');
   const [selectedFoodId, setSelectedFoodId] = useState<string>('');
   const [portionGrams, setPortionGrams] = useState('150');
 
+  // Новий продукт у власну базу
   const [newFoodName, setNewFoodName] = useState('');
   const [newFoodBarcode, setNewFoodBarcode] = useState('');
   const [newFoodKcal, setNewFoodKcal] = useState('');
@@ -1730,6 +1736,7 @@ function NutritionView() {
   const [newFoodF, setNewFoodF] = useState('');
   const [newFoodC, setNewFoodC] = useState('');
 
+  // Пошук за штрих-кодом / назвою
   const [barcodeQuery, setBarcodeQuery] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -1786,19 +1793,63 @@ function NutritionView() {
     await db.foodLogs.add({ id: generateId(), date: selectedDate, ...entry });
   };
 
+  const showManualFlash = (msg: string) => {
+    setManualStatus(msg);
+    setTimeout(() => setManualStatus(''), 3000);
+  };
+
+  const saveManualToCustomDb = async (foodTitle: string, kcalVal: number) => {
+    const gramsNum = Number(manualGrams);
+    const baseGrams = gramsNum > 0 ? gramsNum : 100;
+    const per100Factor = 100 / baseGrams;
+    await db.foods.add({
+      id: generateId(),
+      name: foodTitle,
+      kcal100: Math.round(kcalVal * per100Factor),
+      protein100: Number(((Number(manualP) || 0) * per100Factor).toFixed(1)),
+      fat100: Number(((Number(manualF) || 0) * per100Factor).toFixed(1)),
+      carbs100: Number(((Number(manualC) || 0) * per100Factor).toFixed(1))
+    });
+  };
+
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const kcal = Number(manualKcal);
     if (!kcal || kcal <= 0) return;
+    const cleanName = manualName.trim() || 'Прийом їжі';
+    const gramsNum = Number(manualGrams);
+    const displayName = gramsNum > 0 ? `${cleanName} (${gramsNum} г)` : cleanName;
+
     await addLogEntry({
-      name: manualName.trim() || 'Прийом їжі',
+      name: displayName,
+      grams: gramsNum > 0 ? gramsNum : undefined,
       kcal: Math.round(kcal),
       protein: Number(manualP) || 0,
       fat: Number(manualF) || 0,
       carbs: Number(manualC) || 0,
       source: 'manual'
     });
-    setManualName(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
+
+    if (manualSaveToCustom) {
+      await saveManualToCustomDb(cleanName, kcal);
+      showManualFlash(`«${cleanName}» додано в раціон та у власну базу!`);
+    } else {
+      showManualFlash(`«${displayName}» додано в раціон!`);
+    }
+
+    setManualName(''); setManualGrams(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
+  };
+
+  const handleManualOnlyToCustom = async () => {
+    const kcal = Number(manualKcal);
+    if (!kcal || kcal <= 0) {
+      showManualFlash('Вкажіть калорії (Ккал *)');
+      return;
+    }
+    const cleanName = manualName.trim() || 'Продукт';
+    await saveManualToCustomDb(cleanName, kcal);
+    showManualFlash(`«${cleanName}» збережено у власну базу!`);
+    setManualName(''); setManualGrams(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
   };
 
   const filteredCustomFoods = useMemo(
@@ -1962,7 +2013,8 @@ function NutritionView() {
 
   const saveResultToCustomDb = async (item: { name: string; barcode?: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
     await db.foods.add({ id: generateId(), ...item });
-    alert(`«${item.name}» збережено у власну базу.`);
+    setLookupError('');
+    showManualFlash(`«${item.name}» збережено у власну базу.`);
   };
 
   const addResultToDayLog = async (item: { name: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
@@ -2083,6 +2135,12 @@ function NutritionView() {
                   </button>
                 </div>
 
+                {manualStatus && (
+                  <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg text-center">
+                    {manualStatus}
+                  </div>
+                )}
+
                 {entryMode === 'custom' && (
                   <div className="space-y-2.5">
                     <div className="relative">
@@ -2096,7 +2154,7 @@ function NutritionView() {
                     </div>
                     {filteredCustomFoods.length === 0 ? (
                       <div className="text-xs text-gray-400 text-center py-3">
-                        Власна база порожня. Додайте продукти у вкладці <b>«Власна база»</b> або знайдіть за штрих-кодом.
+                        Власна база порожня. Додайте продукти у вкладці <b>«Власна база»</b>, у <b>«Ручному вводі»</b> або за штрих-кодом.
                       </div>
                     ) : (
                       <>
@@ -2203,12 +2261,22 @@ function NutritionView() {
 
                 {entryMode === 'manual' && (
                   <form onSubmit={handleManualSubmit} className="space-y-2.5">
-                    <input
-                      value={manualName}
-                      onChange={e => setManualName(e.target.value)}
-                      placeholder="Назва (необов'язково, напр. Обід)"
-                      className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm"
-                    />
+                    <div className="flex gap-2">
+                      <input
+                        value={manualName}
+                        onChange={e => setManualName(e.target.value)}
+                        placeholder="Назва продукту або страви"
+                        className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm"
+                      />
+                      <input
+                        type="number"
+                        step="any"
+                        value={manualGrams}
+                        onChange={e => setManualGrams(e.target.value)}
+                        placeholder="Грам (100)"
+                        className="w-24 p-2.5 border rounded-lg bg-gray-50 text-sm font-mono text-center"
+                      />
+                    </div>
                     <div className="grid grid-cols-2 gap-2">
                       <input
                         type="number"
@@ -2244,9 +2312,27 @@ function NutritionView() {
                         className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
                       />
                     </div>
-                    <button type="submit" className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
-                      Записати в раціон
-                    </button>
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 bg-gray-50 px-3 py-2 rounded-lg border border-gray-200 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={manualSaveToCustom}
+                        onChange={e => setManualSaveToCustom(e.target.checked)}
+                        className="w-4 h-4 rounded text-blue-600"
+                      />
+                      <span>Також зберегти у «Власну базу» (перерахунок на 100 г)</span>
+                    </label>
+                    <div className="flex gap-2">
+                      <button type="submit" className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                        У раціон
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleManualOnlyToCustom}
+                        className="px-3.5 bg-white border border-gray-300 text-gray-800 py-2.5 rounded-lg font-bold text-xs"
+                      >
+                        У власну базу
+                      </button>
+                    </div>
                   </form>
                 )}
               </div>
