@@ -22,6 +22,36 @@ const Camera = ({ size = 24, className = '' }: IconProps) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
 );
 
+class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { error: Error | null }> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { error: null };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="p-5 m-4 bg-red-50 border border-red-300 rounded-2xl text-red-900 space-y-3">
+          <div className="font-bold text-base">Помилка запуску додатка</div>
+          <pre className="text-xs bg-white p-3 rounded-lg border border-red-200 overflow-x-auto whitespace-pre-wrap">
+            {this.state.error.message}
+          </pre>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="w-full py-3 bg-red-600 text-white rounded-xl font-bold text-sm"
+          >
+            Перезавантажити
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 // ==========================================
 // 1. БАЗА ДАНИХ ТА УТИЛІТИ
 // ==========================================
@@ -74,6 +104,12 @@ export class WorkoutJournalDB extends Dexie {
 
   constructor() {
     super('WJornalDB_v7');
+    this.version(1).stores({
+      exercises: 'id, name, category',
+      workouts: 'id, name',
+      scheduled: 'id, date',
+      history: 'id, date'
+    });
     this.version(2).stores({
       exercises: 'id, name, category, muscle',
       workouts: 'id, name, muscle',
@@ -206,7 +242,7 @@ function useNutritionSettings() {
     setProfile(next);
   };
 
-  return { nutritionEnabled: enabled, toggleNutritionEnabled, nutritionProfile: profile, updateNutritionProfile };
+  return { nutritionEnabled: enabled, toggleNutritionEnabled, nutritionProfile: profile, updateProfile };
 }
 
 const loadStoredMuscleGroups = (): string[] => {
@@ -218,7 +254,7 @@ const loadStoredMuscleGroups = (): string[] => {
 };
 
 const saveStoredMuscleGroups = (groups: string[]) => {
-  const unique = Array.from(new Set(groups.map(g => g.trim()).filter(Boolean)));
+  const unique = Array.from(new Set(groups.map(g => String(g || '').trim()).filter(Boolean)));
   safeSetStorage(MUSCLE_STORAGE_KEY, JSON.stringify(unique));
   window.dispatchEvent(new Event('muscle-groups-updated'));
   return unique;
@@ -453,8 +489,8 @@ function ExercisePickerModal({ exercises, onSelect, onClose }: { exercises?: Exe
   const [newMuscle, setNewMuscle] = useState(muscleGroups[0] || 'Загальна');
 
   const filtered = (exercises || [])
-    .filter(ex => ex.name.toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase())))
-    .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA'));
+    .filter(ex => (ex.name || '').toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase())))
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
 
   const handleCreate = async () => {
     const trimmed = newName.trim();
@@ -808,7 +844,7 @@ function CalendarView() {
     if (isPlanned && planObj) setActivePlanAction(planObj); else initiatePlanSetup(dStr, w);
   };
 
-  const sortedWorkouts = workouts?.slice().sort((a, b) => a.name.localeCompare(b.name, 'uk-UA'));
+  const sortedWorkouts = workouts?.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
   const activeWorkoutsInPeriod = sortedWorkouts?.filter(w =>
     historyData?.some(h => visibleDateStrings.includes(h.date) && (h.workoutId === w.id || h.workoutName === w.name)) ||
     scheduled?.some(s => visibleDateStrings.includes(s.date) && s.workoutId === w.id)
@@ -840,7 +876,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.7</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.8</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -1006,7 +1042,7 @@ function CalendarView() {
                       const dStr = getLocalDateString(day), isSelected = dStr === selectedDate;
                       const hist = historyData?.find(h => h.date === dStr && (h.workoutId === w.id || h.workoutName === w.name));
                       const plan = scheduled?.find(s => s.date === dStr && s.workoutId === w.id);
-                      const letter = (plan?.name || w.name).charAt(0).toUpperCase();
+                      const letter = (plan?.name || w.name || '?').charAt(0).toUpperCase();
                       return (
                         <td key={dStr} className={`p-0.5 border-b text-center align-middle border-l border-gray-100 ${isSelected && !hist ? 'bg-blue-50/40' : ''}`}>
                           {hist ? (
@@ -1318,7 +1354,7 @@ function Workouts() {
         </div>
       </div>
       <div className="space-y-3">
-        {workouts?.slice().sort((a, b) => a.name.localeCompare(b.name, 'uk-UA')).map(w => (
+        {workouts?.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA')).map(w => (
           <div key={w.id} className="bg-white p-4 rounded-xl shadow-sm border">
             <div className="flex justify-between items-start mb-2">
               <div><div className="text-[10px] font-bold text-gray-400 uppercase">{w.muscle || 'Загальна'}</div><h3 className="font-bold text-lg text-blue-800">{w.name}</h3></div>
@@ -1373,10 +1409,10 @@ function Exercises() {
   const filtered = (exercises || [])
     .filter(ex => {
       const matchesFilter = selectedMuscleFilter === 'Усі' || (ex.muscle || 'Загальна') === selectedMuscleFilter;
-      const matchesSearch = ex.name.toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase()));
+      const matchesSearch = (ex.name || '').toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase()));
       return matchesFilter && matchesSearch;
     })
-    .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA'));
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
 
   return (
     <div className="p-4 pb-24">
@@ -1597,7 +1633,11 @@ function Timers() {
 // ==========================================
 function NutritionView() {
   const location = useLocation();
-  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutritionSettings();
+  const nutritionSettings = useNutritionSettings();
+  const nutritionEnabled = nutritionSettings.nutritionEnabled;
+  const toggleNutritionEnabled = nutritionSettings.toggleNutritionEnabled;
+  const nutritionProfile = nutritionSettings.nutritionProfile;
+  const updateNutritionProfile = nutritionSettings.updateNutritionProfile;
   const todayStr = getLocalDateString(new Date());
 
   const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
@@ -1609,19 +1649,16 @@ function NutritionView() {
   const customFoods = useLiveQuery(() => db.foods.toArray());
   const dayLogs = useLiveQuery(() => db.foodLogs.where('date').equals(selectedDate).toArray(), [selectedDate]);
 
-  // Ручне внесення
   const [manualName, setManualName] = useState('');
   const [manualKcal, setManualKcal] = useState('');
   const [manualP, setManualP] = useState('');
   const [manualF, setManualF] = useState('');
   const [manualC, setManualC] = useState('');
 
-  // Власна база: вибір і додавання в раціон
   const [foodSearch, setFoodSearch] = useState('');
   const [selectedFoodId, setSelectedFoodId] = useState<string>('');
   const [portionGrams, setPortionGrams] = useState('150');
 
-  // Створення нового продукту у власній базі
   const [newFoodName, setNewFoodName] = useState('');
   const [newFoodBarcode, setNewFoodBarcode] = useState('');
   const [newFoodKcal, setNewFoodKcal] = useState('');
@@ -1629,7 +1666,6 @@ function NutritionView() {
   const [newFoodF, setNewFoodF] = useState('');
   const [newFoodC, setNewFoodC] = useState('');
 
-  // Пошук за штрих-кодом або назвою (Open Food Facts)
   const [barcodeQuery, setBarcodeQuery] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -1703,8 +1739,8 @@ function NutritionView() {
 
   const filteredCustomFoods = useMemo(
     () => (customFoods || [])
-      .filter(f => f.name.toLowerCase().includes(foodSearch.toLowerCase()) || (f.barcode && f.barcode.includes(foodSearch.trim())))
-      .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA')),
+      .filter(f => (f.name || '').toLowerCase().includes(foodSearch.toLowerCase()) || (f.barcode && f.barcode.includes(foodSearch.trim())))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA')),
     [customFoods, foodSearch]
   );
 
@@ -1912,7 +1948,6 @@ function NutritionView() {
         </div>
       ) : (
         <>
-          {/* Підвкладки */}
           <div className="flex bg-gray-200 rounded-lg p-1 text-xs font-bold">
             <button type="button" onClick={() => setSubTab('log')} className={`flex-1 py-2 rounded-md ${subTab === 'log' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
               Раціон дня
@@ -1927,7 +1962,6 @@ function NutritionView() {
 
           {subTab === 'log' && (
             <div className="space-y-4">
-              {/* Вибір дати */}
               <div className="bg-white p-3 rounded-xl border border-gray-200 flex items-center justify-between">
                 <button type="button" onClick={() => shiftDate(-1)} className="p-2 bg-gray-100 rounded-lg"><ChevronLeft size={16} /></button>
                 <div className="text-center">
@@ -1939,7 +1973,6 @@ function NutritionView() {
                 <button type="button" onClick={() => shiftDate(1)} className="p-2 bg-gray-100 rounded-lg"><ChevronRight size={16} /></button>
               </div>
 
-              {/* Прогрес калорій та БЖУ */}
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5">
                 <div className="flex justify-between items-baseline">
                   <span className="text-xs font-bold uppercase text-gray-500">Калорії за день</span>
@@ -1973,7 +2006,6 @@ function NutritionView() {
                 </div>
               </div>
 
-              {/* Перемикач способу внесення */}
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
                 <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl text-[11px] font-bold">
                   <button type="button" onClick={() => setEntryMode('custom')} className={`py-2 rounded-lg ${entryMode === 'custom' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
@@ -2155,7 +2187,6 @@ function NutritionView() {
                 )}
               </div>
 
-              {/* Записи за день */}
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div className="text-xs font-bold uppercase text-gray-500">Записи за {selectedDate}</div>
                 {(!dayLogs || dayLogs.length === 0) ? (
@@ -2218,7 +2249,7 @@ function NutritionView() {
                 ) : (
                   customFoods
                     .slice()
-                    .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA'))
+                    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'))
                     .map(f => (
                       <div key={f.id} className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border">
                         <div>
@@ -2621,52 +2652,58 @@ export default function App() {
     document.title = 'Щоденник Тренувань';
     document.documentElement.lang = 'uk';
     const initDb = async () => {
-      if ((await db.exercises.count()) === 0) {
-        const inserted = initialExercises.map(ex => ({ id: generateId(), ...ex }));
-        await db.exercises.bulkAdd(inserted);
-        await db.workouts.bulkAdd(initialWorkouts.map(w => ({
-          id: generateId(), name: w.name, muscle: w.muscle, note: '',
-          items: w.exercises.map(exName => ({ exerciseId: inserted.find(e => e.name === exName)?.id || '', weight: '', band: '', reps: '', note: '' })).filter(it => it.exerciseId !== '')
-        })));
+      try {
+        if ((await db.exercises.count()) === 0) {
+          const inserted = initialExercises.map(ex => ({ id: generateId(), ...ex }));
+          await db.exercises.bulkAdd(inserted);
+          await db.workouts.bulkAdd(initialWorkouts.map(w => ({
+            id: generateId(), name: w.name, muscle: w.muscle, note: '',
+            items: w.exercises.map(exName => ({ exerciseId: inserted.find(e => e.name === exName)?.id || '', weight: '', band: '', reps: '', note: '' })).filter(it => it.exerciseId !== '')
+          })));
+        }
+      } catch (err) {
+        console.error('Помилка ініціалізації БД:', err);
       }
     };
     initDb();
   }, []);
 
   return (
-    <BrowserRouter basename="/w_jornal">
-      <TimerProvider>
-        <div className="min-h-screen bg-gray-50 font-sans">
-          <Routes>
-            <Route path="/" element={<CalendarView />} />
-            <Route path="/workouts" element={<Workouts />} />
-            <Route path="/exercises" element={<Exercises />} />
-            <Route path="/timer" element={<Timers />} />
-            <Route path="/nutrition" element={<NutritionView />} />
-            <Route path="/data" element={<DataSync />} />
-          </Routes>
-          <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
-            <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
-            </NavLink>
-            <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
-            </NavLink>
-            <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
-            </NavLink>
-            <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
-            </NavLink>
-            <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
-            </NavLink>
-            <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-              <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
-            </NavLink>
-          </nav>
-        </div>
-      </TimerProvider>
-    </BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter basename="/w_jornal">
+        <TimerProvider>
+          <div className="min-h-screen bg-gray-50 font-sans">
+            <Routes>
+              <Route path="/" element={<CalendarView />} />
+              <Route path="/workouts" element={<Workouts />} />
+              <Route path="/exercises" element={<Exercises />} />
+              <Route path="/timer" element={<Timers />} />
+              <Route path="/nutrition" element={<NutritionView />} />
+              <Route path="/data" element={<DataSync />} />
+            </Routes>
+            <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
+              <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
+              </NavLink>
+              <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
+              </NavLink>
+              <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
+              </NavLink>
+              <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
+              </NavLink>
+              <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
+              </NavLink>
+              <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
+              </NavLink>
+            </nav>
+          </div>
+        </TimerProvider>
+      </BrowserRouter>
+    </ErrorBoundary>
   );
 }
