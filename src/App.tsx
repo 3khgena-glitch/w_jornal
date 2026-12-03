@@ -1629,8 +1629,7 @@ function NutritionView() {
   const nutritionEnabled = nutritionSettings.nutritionEnabled;
   const nutritionProfile = nutritionSettings.nutritionProfile;
   const updateNutritionProfile = nutritionSettings.updateNutritionProfile;
-  const handleToggleNutrition = (val?: boolean) => nutritionSettings.toggleEnabled(val);
-  const todayStr = getLocalDateString(new Date());
+  const toggleNutrition = (val?: boolean) => nutritionSettings.toggleEnabled(val);
 
   const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
   const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
