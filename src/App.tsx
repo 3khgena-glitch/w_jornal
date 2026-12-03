@@ -754,7 +754,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 }
 
 // ==========================================
-// 4. КАЛЕНДАР (ТАБЛИЦЯ 7 ДНІВ + КАРТКА ДНЯ + КОНТРАСТНИЙ МІСЯЦЬ)
+// 4. КАЛЕНДАР
 // ==========================================
 function CalendarView() {
   const navigate = useNavigate();
@@ -876,7 +876,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.8</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v3.9</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -888,7 +888,6 @@ function CalendarView() {
         >Сьогодні</button>
       </div>
 
-      {/* ВКЛАДКА МІСЯЦЬ */}
       {view === 'month' && (
         <div className="bg-white rounded-xl shadow-sm p-2.5 mx-0.5 touch-none border border-gray-200" onTouchStart={onMonthTouchStart} onTouchEnd={onMonthTouchEnd}>
           <div className="flex items-center gap-1.5 mb-2">
@@ -1006,7 +1005,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* ВКЛАДКА ТАБЛИЦЯ + КАРТКА ОБРАНОГО ДНЯ */}
       {view === 'matrix' && (
         <div className="space-y-3">
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto relative touch-pan-y" onTouchStart={onMatrixTouchStart} onTouchEnd={onMatrixTouchEnd}>
@@ -1069,7 +1067,6 @@ function CalendarView() {
             </table>
           </div>
 
-          {/* КАРТКА ОБРАНОГО ДНЯ */}
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-3.5">
             <div className="flex justify-between items-center mb-2.5 pb-2 border-b border-gray-100">
               <span className="text-xs font-bold uppercase text-gray-500">{selectedDateFormatted}</span>
@@ -1162,7 +1159,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* Модалка: Корекція при плануванні */}
       {planSetup && (
         <div className="fixed inset-0 bg-black/60 flex items-end justify-center z-[110] p-2 pb-16">
           <div className="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl max-h-[88vh] flex flex-col">
@@ -1193,7 +1189,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* Деталі дня (Місяць) */}
       {dayDetailsDate && (
         <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
           <div className="bg-white w-full rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto">
@@ -1223,7 +1218,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* Дії з планом */}
       {activePlanAction && (
         <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
           <div className="bg-white w-full rounded-t-2xl p-4">
@@ -1240,7 +1234,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* Історія */}
       {activeHistoryAction && (
         <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
           <div className="bg-white w-full rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto">
@@ -1262,7 +1255,6 @@ function CalendarView() {
         </div>
       )}
 
-      {/* Вибір шаблону для дня */}
       {planModalDate && (
         <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
           <div className="bg-white w-full rounded-t-2xl p-4 max-h-[70vh] overflow-y-auto">
@@ -1380,7 +1372,7 @@ function Workouts() {
 }
 
 // ==========================================
-// 6. ДОВІДНИК ВПРАВ + КЕРУВАННЯ ГРУПАМИ М'ЯЗІВ
+// 6. ДОВІДНИК ВПРАВ
 // ==========================================
 function Exercises() {
   const exercises = useLiveQuery(() => db.exercises.toArray());
@@ -1629,15 +1621,15 @@ function Timers() {
 }
 
 // ==========================================
-// 8. ХАРЧУВАННЯ (КБЖУ, ПРОФІЛЬ, ВЛАСНА БАЗА, ШТРИХ-КОД, РУЧНИЙ ВВІД)
+// 8. ХАРЧУВАННЯ
 // ==========================================
 function NutritionView() {
   const location = useLocation();
   const nutritionSettings = useNutritionSettings();
   const nutritionEnabled = nutritionSettings.nutritionEnabled;
-  const toggleNutritionEnabled = nutritionSettings.toggleNutritionEnabled;
   const nutritionProfile = nutritionSettings.nutritionProfile;
   const updateNutritionProfile = nutritionSettings.updateNutritionProfile;
+  const handleToggleNutrition = (val?: boolean) => nutritionSettings.toggleEnabled(val);
   const todayStr = getLocalDateString(new Date());
 
   const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
@@ -1921,7 +1913,7 @@ function NutritionView() {
         <h2 className="text-2xl font-bold">Харчування</h2>
         <button
           type="button"
-          onClick={() => toggleNutritionEnabled()}
+          onClick={() => handleToggleNutrition()}
           className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
             nutritionEnabled
               ? 'bg-emerald-600 text-white border-emerald-600'
@@ -1940,7 +1932,7 @@ function NutritionView() {
           </p>
           <button
             type="button"
-            onClick={() => toggleNutritionEnabled(true)}
+            onClick={() => handleToggleNutrition(true)}
             className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm shadow-sm"
           >
             Увімкнути розрахунок КБЖУ
@@ -2358,7 +2350,7 @@ function NutritionView() {
 }
 
 // ==========================================
-// 9. ДАНІ ТА ЕКСПОРТ ДЛЯ АНАЛІЗУ (CSV + JSON) + ІНСТРУКЦІЯ
+// 9. ДАНІ ТА ЕКСПОРТ + ІНСТРУКЦІЯ
 // ==========================================
 function UserGuideModal({ onClose }: { onClose: () => void }) {
   return (
