@@ -53,13 +53,51 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
 }
 
 // ==========================================
-// 1. БАЗА ДАНИХ ТА УТИЛІТИ
+// 1. БАЗА ДАНИХ, НАЛАШТУВАННЯ КБЖУ ТА УТИЛІТИ
 // ==========================================
-export interface Exercise { id: string; name: string; category: string; muscle?: string; }
-export interface WorkoutItem { exerciseId: string; weight: string; band: string; reps: string; note: string; exNameSnapshot?: string; exMuscleSnapshot?: string; }
-export interface Workout { id: string; name: string; muscle?: string; items: WorkoutItem[]; note: string; }
-export interface Scheduled { id: string; date: string; workoutId: string; name?: string; items?: WorkoutItem[]; isCompleted: boolean; }
-export interface History { id: string; date: string; workoutId?: string; workoutName: string; duration: number; items: WorkoutItem[]; note?: string; }
+export interface Exercise {
+  id: string;
+  name: string;
+  category: string;
+  muscle?: string;
+}
+
+export interface WorkoutItem {
+  exerciseId: string;
+  weight: string;
+  band: string;
+  reps: string;
+  note: string;
+  exNameSnapshot?: string;
+  exMuscleSnapshot?: string;
+}
+
+export interface Workout {
+  id: string;
+  name: string;
+  muscle?: string;
+  items: WorkoutItem[];
+  note: string;
+}
+
+export interface Scheduled {
+  id: string;
+  date: string;
+  workoutId: string;
+  name?: string;
+  items?: WorkoutItem[];
+  isCompleted: boolean;
+}
+
+export interface History {
+  id: string;
+  date: string;
+  workoutId?: string;
+  workoutName: string;
+  duration: number;
+  items: WorkoutItem[];
+  note?: string;
+}
 
 export interface CustomFood {
   id: string;
@@ -126,6 +164,7 @@ export class WorkoutJournalDB extends Dexie {
     });
   }
 }
+
 export const db = new WorkoutJournalDB();
 
 const DEFAULT_MUSCLE_GROUPS = ['Груди', 'Ноги', 'Спина', 'Плечі', 'Руки', 'Загальна'];
@@ -145,15 +184,17 @@ const DEFAULT_NUTRITION_PROFILE: NutritionProfile = {
 };
 
 const safeGetStorage = (key: string): string | null => {
-  try { return localStorage.getItem(key); } catch { return null; }
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 };
 
 const safeSetStorage = (key: string, val: string) => {
-  try { localStorage.setItem(key, val); } catch {}
-};
-
-const safeRemoveStorage = (key: string) => {
-  try { localStorage.removeItem(key); } catch {}
+  try {
+    localStorage.setItem(key, val);
+  } catch {}
 };
 
 const loadNutritionEnabled = (): boolean => {
@@ -165,30 +206,10 @@ const saveNutritionEnabled = (enabled: boolean) => {
   safeSetStorage(NUTRITION_ENABLED_KEY, String(enabled));
 };
 
-const normalizeNutritionProfile = (rawObj: any): NutritionProfile => {
-  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
-    return { ...DEFAULT_NUTRITION_PROFILE };
-  }
-  const parsedActivity = Number(rawObj.activity);
-  const validActivities = [1.2, 1.375, 1.55, 1.725];
-  const activity = validActivities.includes(parsedActivity) ? parsedActivity : DEFAULT_NUTRITION_PROFILE.activity;
-
-  return {
-    sex: rawObj.sex === 'female' ? 'female' : 'male',
-    age: Number(rawObj.age) > 0 ? Number(rawObj.age) : DEFAULT_NUTRITION_PROFILE.age,
-    height: Number(rawObj.height) > 0 ? Number(rawObj.height) : DEFAULT_NUTRITION_PROFILE.height,
-    weight: Number(rawObj.weight) > 0 ? Number(rawObj.weight) : DEFAULT_NUTRITION_PROFILE.weight,
-    activity,
-    goal: rawObj.goal === 'cut' || rawObj.goal === 'bulk' ? rawObj.goal : 'maintain',
-    proteinPerKg: Number(rawObj.proteinPerKg) > 0 ? Number(rawObj.proteinPerKg) : DEFAULT_NUTRITION_PROFILE.proteinPerKg,
-    workoutBonusKcal: Number(rawObj.workoutBonusKcal) >= 0 ? Number(rawObj.workoutBonusKcal) : DEFAULT_NUTRITION_PROFILE.workoutBonusKcal
-  };
-};
-
 const loadNutritionProfile = (): NutritionProfile => {
   try {
     const raw = safeGetStorage(NUTRITION_PROFILE_KEY);
-    if (raw) return normalizeNutritionProfile(JSON.parse(raw));
+    if (raw) return { ...DEFAULT_NUTRITION_PROFILE, ...JSON.parse(raw) };
   } catch {}
   return { ...DEFAULT_NUTRITION_PROFILE };
 };
@@ -209,9 +230,9 @@ export interface DayNutritionNorm {
 }
 
 export function calculateNutritionNorm(profile: NutritionProfile, isTrainingDay: boolean): DayNutritionNorm {
-  const safeWeight = Math.max(25, Number(profile.weight) || 70);
-  const safeHeight = Math.max(100, Number(profile.height) || 175);
-  const safeAge = Math.max(10, Number(profile.age) || 30);
+  const safeWeight = Math.max(30, Number(profile.weight) || 70);
+  const safeHeight = Math.max(120, Number(profile.height) || 175);
+  const safeAge = Math.max(12, Number(profile.age) || 30);
   const safeActivity = Number(profile.activity) || 1.375;
 
   const sexOffset = profile.sex === 'male' ? 5 : -161;
@@ -219,14 +240,14 @@ export function calculateNutritionNorm(profile: NutritionProfile, isTrainingDay:
   const tdee = bmr * safeActivity;
 
   const goalFactor = profile.goal === 'cut' ? 0.85 : profile.goal === 'bulk' ? 1.15 : 1.0;
-  const restKcal = Math.max(1000, Math.round(tdee * goalFactor));
+  const restKcal = Math.max(1100, Math.round(tdee * goalFactor));
   const bonus = Math.max(0, Number(profile.workoutBonusKcal) || 0);
   const workoutKcal = restKcal + bonus;
   const targetKcal = isTrainingDay ? workoutKcal : restKcal;
 
-  const proteinRate = Math.max(0.5, Math.min(4.0, Number(profile.proteinPerKg) || 1.8));
+  const proteinRate = Math.max(0.8, Math.min(3.5, Number(profile.proteinPerKg) || 1.8));
   const protein = Math.round(safeWeight * proteinRate);
-  const fat = Math.max(20, Math.round(safeWeight * 0.9));
+  const fat = Math.max(25, Math.round(safeWeight * 0.9));
   const carbs = Math.max(0, Math.round((targetKcal - protein * 4 - fat * 9) / 4));
 
   return { bmr, restKcal, workoutKcal, targetKcal, protein, fat, carbs, isTrainingDay };
@@ -239,14 +260,7 @@ interface NutritionContextValue {
   updateNutritionProfile: (next: NutritionProfile) => void;
 }
 
-const NutritionContext = createContext<NutritionContextValue>({
-  nutritionEnabled: true,
-  toggleNutritionEnabled: () => {},
-  nutritionProfile: DEFAULT_NUTRITION_PROFILE,
-  updateNutritionProfile: () => {}
-});
-
-export const useNutrition = () => useContext(NutritionContext);
+const NutritionContext = createContext<NutritionContextValue | null>(null);
 
 export function NutritionProvider({ children }: { children: React.ReactNode }) {
   const [nutritionEnabled, setNutritionEnabled] = useState<boolean>(loadNutritionEnabled);
@@ -261,22 +275,39 @@ export function NutritionProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateNutritionProfile = (next: NutritionProfile) => {
-    const normalized = normalizeNutritionProfile(next);
-    setNutritionProfile(normalized);
-    saveNutritionProfile(normalized);
+    saveNutritionProfile(next);
+    setNutritionProfile(next);
   };
 
   return (
-    <NutritionContext.Provider value={{ nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile }}>
+    <NutritionContext.Provider
+      value={{ nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile }}
+    >
       {children}
     </NutritionContext.Provider>
   );
 }
 
+function useNutritionSettings(): NutritionContextValue {
+  const ctx = useContext(NutritionContext);
+  if (!ctx) {
+    return {
+      nutritionEnabled: loadNutritionEnabled(),
+      toggleNutritionEnabled: saveNutritionEnabled,
+      nutritionProfile: loadNutritionProfile(),
+      updateNutritionProfile: saveNutritionProfile
+    };
+  }
+  return ctx;
+}
+
 const loadStoredMuscleGroups = (): string[] => {
   try {
     const raw = safeGetStorage(MUSCLE_STORAGE_KEY);
-    if (raw) { const p = JSON.parse(raw); if (Array.isArray(p) && p.length > 0) return p; }
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p) && p.length > 0) return p;
+    }
   } catch {}
   return [...DEFAULT_MUSCLE_GROUPS];
 };
@@ -297,13 +328,20 @@ function useMuscleGroups() {
     const sync = () => setGroups(loadStoredMuscleGroups());
     window.addEventListener('muscle-groups-updated', sync);
     window.addEventListener('storage', sync);
-    return () => { window.removeEventListener('muscle-groups-updated', sync); window.removeEventListener('storage', sync); };
+    return () => {
+      window.removeEventListener('muscle-groups-updated', sync);
+      window.removeEventListener('storage', sync);
+    };
   }, []);
 
   const allGroups = useMemo(() => {
     const set = new Set<string>(groups);
-    exercises?.forEach(e => { if (e.muscle?.trim()) set.add(e.muscle.trim()); });
-    workouts?.forEach(w => { if (w.muscle?.trim()) set.add(w.muscle.trim()); });
+    exercises?.forEach(e => {
+      if (e.muscle?.trim()) set.add(e.muscle.trim());
+    });
+    workouts?.forEach(w => {
+      if (w.muscle?.trim()) set.add(w.muscle.trim());
+    });
     return Array.from(set);
   }, [groups, exercises, workouts]);
 
@@ -316,16 +354,24 @@ function useMuscleGroups() {
   const renameGroup = async (oldName: string, newName: string) => {
     const t = newName.trim();
     if (!t || t === oldName) return;
-    for (const ex of (await db.exercises.toArray()).filter(e => e.muscle === oldName)) await db.exercises.update(ex.id, { muscle: t });
-    for (const w of (await db.workouts.toArray()).filter(w => w.muscle === oldName)) await db.workouts.update(w.id, { muscle: t });
+    for (const ex of (await db.exercises.toArray()).filter(e => e.muscle === oldName)) {
+      await db.exercises.update(ex.id, { muscle: t });
+    }
+    for (const w of (await db.workouts.toArray()).filter(w => w.muscle === oldName)) {
+      await db.workouts.update(w.id, { muscle: t });
+    }
     setGroups(saveStoredMuscleGroups(allGroups.map(g => (g === oldName ? t : g))));
   };
 
   const deleteGroup = async (name: string) => {
     const rem = allGroups.filter(g => g !== name);
-    const fallback = rem.includes('Загальна') ? 'Загальна' : (rem[0] || 'Загальна');
-    for (const ex of (await db.exercises.toArray()).filter(e => e.muscle === name)) await db.exercises.update(ex.id, { muscle: fallback });
-    for (const w of (await db.workouts.toArray()).filter(w => w.muscle === name)) await db.workouts.update(w.id, { muscle: fallback });
+    const fallback = rem.includes('Загальна') ? 'Загальна' : rem[0] || 'Загальна';
+    for (const ex of (await db.exercises.toArray()).filter(e => e.muscle === name)) {
+      await db.exercises.update(ex.id, { muscle: fallback });
+    }
+    for (const w of (await db.workouts.toArray()).filter(w => w.muscle === name)) {
+      await db.workouts.update(w.id, { muscle: fallback });
+    }
     setGroups(saveStoredMuscleGroups(rem.length > 0 ? rem : ['Загальна']));
   };
 
@@ -338,66 +384,92 @@ function MuscleGroupsManagerModal({ onClose }: { onClose: () => void }) {
   const [editingGroup, setEditingGroup] = useState<string | null>(null);
   const [editingGroupVal, setEditingGroupVal] = useState('');
 
+  const handleAdd = () => {
+    if (!newGroupName.trim()) return;
+    addGroup(newGroupName);
+    setNewGroupName('');
+  };
+
+  const handleRename = async (oldName: string) => {
+    if (!editingGroupVal.trim()) return;
+    await renameGroup(oldName, editingGroupVal);
+    setEditingGroup(null);
+    setEditingGroupVal('');
+  };
+
   return (
     <div className="fixed inset-0 bg-black/50 flex items-end justify-center z-[130] p-2 pb-20">
       <div className="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl max-h-[85vh] flex flex-col">
         <div className="flex justify-between items-center mb-3 border-b pb-2 shrink-0">
-          <h3 className="font-bold text-lg">Керування групами м'язів</h3>
-          <button onClick={onClose} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button>
+          <h3 className="font-bold text-lg">{"Керування групами м'язів"}</h3>
+          <button type="button" onClick={onClose} className="text-gray-400 bg-gray-100 rounded-full p-1">
+            <X size={20} />
+          </button>
         </div>
 
         <div className="flex gap-2 mb-3 shrink-0">
           <input
             value={newGroupName}
             onChange={e => setNewGroupName(e.target.value)}
-            placeholder="Нова група (напр. Прес, Кардіо)..."
+            placeholder="Нова група (напр. Прес)..."
             className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm font-medium"
           />
           <button
             type="button"
-            onClick={() => { if (newGroupName.trim()) { addGroup(newGroupName.trim()); setNewGroupName(''); } }}
-            className="px-4 bg-blue-600 text-white rounded-lg font-bold text-sm"
+            onClick={handleAdd}
+            className="px-4 bg-blue-600 text-white rounded-lg font-bold text-xs"
           >
             Додати
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto space-y-2 pb-2">
+        <div className="space-y-2 overflow-y-auto flex-1">
           {muscleGroups.map(g => (
-            <div key={g} className="p-2.5 bg-gray-50 border rounded-xl flex items-center justify-between gap-2">
+            <div key={g} className="flex items-center justify-between p-2.5 bg-gray-50 border rounded-xl gap-2">
               {editingGroup === g ? (
                 <>
                   <input
                     value={editingGroupVal}
                     onChange={e => setEditingGroupVal(e.target.value)}
-                    className="flex-1 p-2 border border-blue-400 rounded-lg bg-white text-sm font-bold"
+                    className="flex-1 p-1.5 border rounded bg-white text-sm font-medium"
                     autoFocus
                   />
                   <button
                     type="button"
-                    onClick={async () => { await renameGroup(g, editingGroupVal); setEditingGroup(null); }}
-                    className="p-2 bg-blue-600 text-white rounded-lg"
+                    onClick={() => handleRename(g)}
+                    className="p-2 bg-green-600 text-white rounded-lg"
                   >
-                    <Save size={16} />
+                    <Save size={15} />
                   </button>
-                  <button type="button" onClick={() => setEditingGroup(null)} className="p-2 bg-gray-200 text-gray-600 rounded-lg"><X size={16} /></button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingGroup(null)}
+                    className="p-2 bg-gray-200 text-gray-700 rounded-lg"
+                  >
+                    <X size={15} />
+                  </button>
                 </>
               ) : (
                 <>
-                  <span className="font-bold text-sm text-gray-800 pl-1">{g}</span>
+                  <span className="font-bold text-sm text-gray-800">{g}</span>
                   <div className="flex gap-1.5">
                     <button
                       type="button"
-                      onClick={() => { setEditingGroup(g); setEditingGroupVal(g); }}
-                      className="px-2.5 py-1.5 bg-white border rounded-lg text-gray-700 text-xs font-bold flex items-center gap-1"
+                      onClick={() => {
+                        setEditingGroup(g);
+                        setEditingGroupVal(g);
+                      }}
+                      className="p-2 text-gray-500 bg-white border rounded-lg"
                     >
-                      <Edit2 size={14} /> Змінити
+                      <Edit2 size={15} />
                     </button>
                     {muscleGroups.length > 1 && (
                       <button
                         type="button"
-                        onClick={async () => { if (window.confirm(`Видалити групу «${g}»? Усі вправи з цієї групи перейдуть у «Загальна».`)) await deleteGroup(g); }}
-                        className="p-2 bg-red-50 text-red-500 rounded-lg border border-red-100"
+                        onClick={() => {
+                          if (window.confirm(`Видалити групу «${g}»?`)) deleteGroup(g);
+                        }}
+                        className="p-2 text-red-500 bg-red-50 rounded-lg"
                       >
                         <Trash2 size={15} />
                       </button>
@@ -413,15 +485,18 @@ function MuscleGroupsManagerModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: string) => void; }) {
+function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: string) => void }) {
   const { muscleGroups, addGroup } = useMuscleGroups();
   const [adding, setAdding] = useState(false);
   const [customVal, setCustomVal] = useState('');
   const [managerOpen, setManagerOpen] = useState(false);
 
   const handleConfirm = () => {
-    const t = customVal.trim();
-    if (t) { addGroup(t); onChange(t); }
+    const trimmed = customVal.trim();
+    if (trimmed) {
+      addGroup(trimmed);
+      onChange(trimmed);
+    }
     setCustomVal('');
     setAdding(false);
   };
@@ -429,13 +504,21 @@ function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: 
   return (
     <div className="mb-4">
       <div className="flex justify-between items-center mb-1.5">
-        <label className="text-[11px] font-bold text-gray-500 uppercase">Група м'язів</label>
+        <label className="text-[11px] font-bold text-gray-500 uppercase">{"Група м'язів"}</label>
         {!adding && (
           <div className="flex items-center gap-1.5">
-            <button type="button" onClick={() => setAdding(true)} className="text-xs font-bold text-blue-600 flex items-center gap-1 bg-blue-50 px-2 py-0.5 rounded">
+            <button
+              type="button"
+              onClick={() => setAdding(true)}
+              className="text-xs font-bold text-blue-600 flex items-center gap-1 bg-blue-50 px-2 py-0.5 rounded"
+            >
               <Plus size={13} /> Нова
             </button>
-            <button type="button" onClick={() => setManagerOpen(true)} className="text-xs font-bold text-gray-600 flex items-center gap-1 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
+            <button
+              type="button"
+              onClick={() => setManagerOpen(true)}
+              className="text-xs font-bold text-gray-600 flex items-center gap-1 bg-gray-100 px-2 py-0.5 rounded border border-gray-200"
+            >
               <Edit2 size={12} /> Редагувати
             </button>
           </div>
@@ -443,9 +526,30 @@ function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: 
       </div>
       {adding ? (
         <div className="flex gap-1.5">
-          <input value={customVal} onChange={e => setCustomVal(e.target.value)} placeholder="Назва (напр. Прес, Литкові)..." className="flex-1 p-2.5 border border-blue-400 rounded-lg bg-white text-sm font-medium outline-none" autoFocus />
-          <button type="button" onClick={handleConfirm} className="px-3.5 bg-blue-600 text-white rounded-lg font-bold text-xs">ОК</button>
-          <button type="button" onClick={() => { setAdding(false); setCustomVal(''); }} className="px-2.5 bg-gray-100 text-gray-600 rounded-lg"><X size={16} /></button>
+          <input
+            value={customVal}
+            onChange={e => setCustomVal(e.target.value)}
+            placeholder="Назва (напр. Прес, Литкові)..."
+            className="flex-1 p-2.5 border border-blue-400 rounded-lg bg-white text-sm font-medium outline-none"
+            autoFocus
+          />
+          <button
+            type="button"
+            onClick={handleConfirm}
+            className="px-3.5 bg-blue-600 text-white rounded-lg font-bold text-xs"
+          >
+            ОК
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setAdding(false);
+              setCustomVal('');
+            }}
+            className="px-2.5 bg-gray-100 text-gray-600 rounded-lg"
+          >
+            <X size={16} />
+          </button>
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
@@ -454,7 +558,11 @@ function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: 
               key={m}
               type="button"
               onClick={() => onChange(m)}
-              className={`px-3 py-2 rounded-lg text-xs font-bold border transition-colors ${value === m ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-gray-50 text-gray-700 border-gray-200 active:bg-gray-200'}`}
+              className={`px-3 py-2 rounded-lg text-xs font-bold border transition-colors ${
+                value === m
+                  ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+                  : 'bg-gray-50 text-gray-700 border-gray-200 active:bg-gray-200'
+              }`}
             >
               {m}
             </button>
@@ -466,10 +574,24 @@ function MuscleGroupField({ value, onChange }: { value: string; onChange: (val: 
   );
 }
 
-const generateId = () => (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));
-const formatDuration = (secs: number) => (!secs || secs <= 0 ? '--:--' : `${Math.floor(secs / 60)}:${Math.floor(secs % 60).toString().padStart(2, '0')}`);
-const getLocalDateString = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const getMondayOfWeek = (d: Date) => { const r = new Date(d.getFullYear(), d.getMonth(), d.getDate()); r.setDate(r.getDate() - ((r.getDay() + 6) % 7)); return r; };
+const generateId = () =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+const formatDuration = (secs: number) =>
+  !secs || secs <= 0
+    ? '--:--'
+    : `${Math.floor(secs / 60)}:${Math.floor(secs % 60).toString().padStart(2, '0')}`;
+
+const getLocalDateString = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+const getMondayOfWeek = (d: Date) => {
+  const r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  r.setDate(r.getDate() - ((r.getDay() + 6) % 7));
+  return r;
+};
 
 const initialExercises = [
   { category: 'МИНОТАВР', name: 'ГОБЛЕТ-присидання', muscle: 'Ноги' },
@@ -496,36 +618,83 @@ const initialExercises = [
 ];
 
 const initialWorkouts = [
-  { name: 'МИНОТАВР', muscle: 'Загальна', exercises: ['ГОБЛЕТ-присидання', 'ПРОТЯЖКА до подборіддя', 'МАХИ 2 руками', 'ТЯГА В НАКЛОНІ до поясу', 'СТАНОВА ТЯГА з гірею'] },
+  {
+    name: 'МИНОТАВР',
+    muscle: 'Загальна',
+    exercises: [
+      'ГОБЛЕТ-присидання',
+      'ПРОТЯЖКА до подборіддя',
+      'МАХИ 2 руками',
+      'ТЯГА В НАКЛОНІ до поясу',
+      'СТАНОВА ТЯГА з гірею'
+    ]
+  },
   { name: 'НОГИ', muscle: 'Ноги', exercises: ['ПРИСІДАННЯ з ЕСПАНДЕРОМ'] },
-  { name: 'ДРАБИНА з ГИРЕЮ', muscle: 'Загальна', exercises: ['МАХИ 2 руками', 'ГОБЛЕТ-присидання', 'ВІДЖИМАННЯ'] },
+  { name: 'ДРАБИНА з ГИРЕЮ', muscle: 'Груди', exercises: ['ВІДЖИМАННЯ'] },
   { name: 'ТРАСТЕР', muscle: 'Загальна', exercises: ['ТРАСТЕР з еспандером'] },
-  { name: 'БРУСИ (драбина)', muscle: 'Груди', exercises: ['ВІДЖИМАННЯ на брусах'] },
-  { name: 'БРУСИ (важко)', muscle: 'Груди', exercises: ['ВІДЖИМАННЯ на брусах'] },
-  { name: 'ДЕЛЬТИ', muscle: 'Плечі', exercises: ['ПРОТЯЖКА до подборіддя еспандер', 'ЖИМ ЕСПАНДЕРА над головою', 'РОЗВЕДЕННЯ ЕСПАНДЕРА В СТОРОНИ', 'ПІДНЯТТЯ ЕСПАНДЕРА з ротацією', 'РОЗВЕДЕННЯ ЕСПАНДЕРА однією рукою', 'РОЗВЕДЕННЯ ЕСПАНДЕРА перед собою', 'ТЯГА В НАКЛОНІ на задню дельту'] },
-  { name: 'СПИНА', muscle: 'Спина', exercises: ['ПІДТЯГУВАННЯ', 'ПІДТЯГУВАННЯ З ЕСПАНДЕРОМ', 'ТЯГА В НАКЛОНІ еспандера зворотнім хватом', 'ШРАГИ З ЕСПАНДЕРОМ', 'ПРОТЯЖКА до подборіддя', 'СТАНОВА ТЯГА з еспандером'] }
+  { name: 'БРУСИ', muscle: 'Груди', exercises: ['ВІДЖИМАННЯ на брусах'] },
+  {
+    name: 'ДЕЛЬТИ',
+    muscle: 'Плечі',
+    exercises: [
+      'ПРОТЯЖКА до подборіддя еспандер',
+      'ЖИМ ЕСПАНДЕРА над головою',
+      'РОЗВЕДЕННЯ ЕСПАНДЕРА В СТОРОНИ',
+      'ПІДНЯТТЯ ЕСПАНДЕРА з ротацією',
+      'РОЗВЕДЕННЯ ЕСПАНДЕРА однією рукою',
+      'РОЗВЕДЕННЯ ЕСПАНДЕРА перед собою',
+      'ТЯГА В НАКЛОНІ на задню дельту'
+    ]
+  },
+  {
+    name: 'СПИНА',
+    muscle: 'Спина',
+    exercises: [
+      'ПІДТЯГУВАННЯ',
+      'ПІДТЯГУВАННЯ З ЕСПАНДЕРОМ',
+      'ТЯГА В НАКЛОНІ еспандера зворотнім хватом',
+      'ШРАГИ З ЕСПАНДЕРОМ',
+      'СТАНОВА ТЯГА з еспандером'
+    ]
+  }
 ];
 
 // ==========================================
-// 2. МОДАЛКА ВИБОРУ / СТВОРЕННЯ ВПРАВИ
+// 2. УНІВЕРСАЛЬНИЙ МОДАЛЬНИЙ ПОШУК / СТВОРЕННЯ ВПРАВИ
 // ==========================================
-function ExercisePickerModal({ exercises, onSelect, onClose }: { exercises?: Exercise[]; onSelect: (ex: Exercise) => void; onClose: () => void; }) {
+function ExercisePickerModal({
+  exercises,
+  onSelect,
+  onClose
+}: {
+  exercises: Exercise[];
+  onSelect: (ex: Exercise) => void;
+  onClose: () => void;
+}) {
   const { muscleGroups } = useMuscleGroups();
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   const [newMuscle, setNewMuscle] = useState(muscleGroups[0] || 'Загальна');
 
-  const filtered = (exercises || [])
-    .filter(ex => (ex.name || '').toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase())))
+  const filtered = exercises
+    .filter(
+      e =>
+        (e.name || '').toLowerCase().includes(search.toLowerCase()) ||
+        (e.muscle || '').toLowerCase().includes(search.toLowerCase())
+    )
     .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
 
   const handleCreate = async () => {
-    const trimmed = newName.trim();
-    if (!trimmed) return;
-    const newEx: Exercise = { id: generateId(), name: trimmed, category: 'Користувацькі', muscle: newMuscle };
-    await db.exercises.add(newEx);
-    onSelect(newEx);
+    if (!newName.trim()) return;
+    const created: Exercise = {
+      id: generateId(),
+      name: newName.trim(),
+      category: 'Користувацькі',
+      muscle: newMuscle
+    };
+    await db.exercises.add(created);
+    onSelect(created);
   };
 
   return (
@@ -533,34 +702,75 @@ function ExercisePickerModal({ exercises, onSelect, onClose }: { exercises?: Exe
       <div className="bg-white w-full rounded-t-2xl p-4 h-[80vh] flex flex-col">
         <div className="flex justify-between items-center mb-3 border-b pb-2 shrink-0">
           <h3 className="font-bold text-lg">{creating ? 'Нова вправа в довідник' : 'Оберіть вправу'}</h3>
-          <button onClick={onClose} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button>
+          <button type="button" onClick={onClose} className="text-gray-400 bg-gray-100 rounded-full p-1">
+            <X size={20} />
+          </button>
         </div>
         {creating ? (
           <div className="space-y-3 pt-2 overflow-y-auto flex-1">
-            <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Назва вправи..." className="w-full p-3 border rounded-lg bg-gray-50 font-medium" autoFocus />
+            <input
+              value={newName}
+              onChange={e => setNewName(e.target.value)}
+              placeholder="Назва вправи..."
+              className="w-full p-3 border rounded-lg bg-gray-50 font-medium"
+              autoFocus
+            />
             <MuscleGroupField value={newMuscle} onChange={setNewMuscle} />
             <div className="flex gap-2 pt-2">
-              <button onClick={() => setCreating(false)} className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">Назад</button>
-              <button onClick={handleCreate} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold">Зберегти і додати</button>
+              <button
+                type="button"
+                onClick={() => setCreating(false)}
+                className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold"
+              >
+                Назад
+              </button>
+              <button
+                type="button"
+                onClick={handleCreate}
+                className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold"
+              >
+                Зберегти і додати
+              </button>
             </div>
           </div>
         ) : (
           <>
             <div className="mb-3 shrink-0 relative">
               <Search className="absolute left-3 top-3 text-gray-400" size={18} />
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Пошук (назва або група)..." className="w-full p-2 pl-10 border rounded-lg bg-gray-50" />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Пошук (назва або група)..."
+                className="w-full p-2 pl-10 border rounded-lg bg-gray-50"
+              />
             </div>
-            <button onClick={() => { setNewName(search.trim()); setCreating(true); }} className="w-full mb-3 py-2.5 bg-blue-50 text-blue-600 rounded-lg font-bold border border-dashed border-blue-300 flex items-center justify-center gap-2 shrink-0 text-sm">
+            <button
+              type="button"
+              onClick={() => {
+                setNewName(search.trim());
+                setCreating(true);
+              }}
+              className="w-full mb-3 py-2.5 bg-blue-50 text-blue-600 rounded-lg font-bold border border-dashed border-blue-300 flex items-center justify-center gap-2 shrink-0 text-sm"
+            >
               <Plus size={18} /> {search.trim() ? `Створити «${search.trim()}»` : 'Створити нову вправу'}
             </button>
             <div className="space-y-2 overflow-y-auto flex-1 pb-4">
               {filtered.map(ex => (
-                <button key={ex.id} onClick={() => onSelect(ex)} className="w-full text-left p-3 bg-gray-50 border rounded-lg font-medium active:bg-gray-200 flex justify-between items-center">
+                <button
+                  key={ex.id}
+                  type="button"
+                  onClick={() => onSelect(ex)}
+                  className="w-full text-left p-3 bg-gray-50 border rounded-lg font-medium active:bg-gray-200 flex justify-between items-center"
+                >
                   <span className="pr-2">{ex.name}</span>
-                  <span className="text-[10px] text-gray-400 uppercase font-bold shrink-0">{ex.muscle || 'Загальна'}</span>
+                  <span className="text-[10px] text-gray-400 uppercase font-bold shrink-0">
+                    {ex.muscle || 'Загальна'}
+                  </span>
                 </button>
               ))}
-              {filtered.length === 0 && <div className="text-center text-gray-400 text-sm mt-4">Нічого не знайдено</div>}
+              {filtered.length === 0 && (
+                <div className="text-center text-gray-400 text-sm mt-4">Нічого не знайдено</div>
+              )}
             </div>
           </>
         )}
@@ -580,7 +790,9 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const [savedWorkoutData, setSavedWorkoutData] = useState<{ plan: Scheduled; workout: Workout } | null>(null);
   const [finishItems, setFinishItems] = useState<WorkoutItem[]>([]);
-  const [mode, setMode] = useState<'TABATA' | 'FREE'>(safeGetStorage('active_workout_backup') ? 'FREE' : 'TABATA');
+  const [mode, setMode] = useState<'TABATA' | 'FREE'>(
+    safeGetStorage('active_workout_backup') ? 'FREE' : 'TABATA'
+  );
 
   useEffect(() => {
     if (location.pathname === '/timer' && location.state) {
@@ -600,90 +812,178 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
         } catch {}
       }
     }
-  }, [location.pathname, location.state, navigate]);
+  }, [location.pathname, location.state, navigate, savedWorkoutData]);
 
   const audioCtx = useRef<AudioContext | null>(null);
   const wakeLockRef = useRef<any>(null);
   const silentOscRef = useRef<any>(null);
 
+  const initAudio = () => {
+    try {
+      if (!audioCtx.current) {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        audioCtx.current = new AudioCtx();
+      }
+      if (audioCtx.current.state === 'suspended') audioCtx.current.resume();
+    } catch {}
+  };
+
+  const beep = (freq = 800, dur = 0.15) => {
+    try {
+      initAudio();
+      if (!audioCtx.current) return;
+      const osc = audioCtx.current.createOscillator();
+      const gain = audioCtx.current.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.3, audioCtx.current.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.current.currentTime + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.current.destination);
+      osc.start();
+      osc.stop(audioCtx.current.currentTime + dur);
+    } catch {}
+  };
+
+  const startSilent = () => {
+    try {
+      initAudio();
+      if (!audioCtx.current || silentOscRef.current) return;
+      const osc = audioCtx.current.createOscillator();
+      const gain = audioCtx.current.createGain();
+      osc.frequency.value = 100;
+      gain.gain.value = 0.0001;
+      osc.connect(gain);
+      gain.connect(audioCtx.current.destination);
+      osc.start();
+      silentOscRef.current = osc;
+    } catch {}
+  };
+
+  const stopSilent = () => {
+    try {
+      if (silentOscRef.current) {
+        silentOscRef.current.stop();
+        silentOscRef.current.disconnect();
+        silentOscRef.current = null;
+      }
+    } catch {}
+  };
+
+  const reqWL = async () => {
+    try {
+      if ('wakeLock' in navigator && !wakeLockRef.current) {
+        wakeLockRef.current = await (navigator as any).wakeLock.request('screen');
+      }
+    } catch {}
+  };
+
+  const relWL = () => {
+    try {
+      if (wakeLockRef.current) {
+        wakeLockRef.current.release();
+        wakeLockRef.current = null;
+      }
+    } catch {}
+  };
+
   const [workTime, setWorkTime] = useState<number | ''>(() => Number(safeGetStorage('tabata_work')) || 20);
   const [restTime, setRestTime] = useState<number | ''>(() => Number(safeGetStorage('tabata_rest')) || 10);
   const [rounds, setRounds] = useState<number | ''>(() => Number(safeGetStorage('tabata_rounds')) || 8);
+
+  useEffect(() => {
+    if (workTime !== '') safeSetStorage('tabata_work', String(workTime));
+  }, [workTime]);
+  useEffect(() => {
+    if (restTime !== '') safeSetStorage('tabata_rest', String(restTime));
+  }, [restTime]);
+  useEffect(() => {
+    if (rounds !== '') safeSetStorage('tabata_rounds', String(rounds));
+  }, [rounds]);
+
   const [isRunning, setIsRunning] = useState(false);
-  const [phase, setPhase] = useState<'PREP' | 'WORK' | 'REST' | 'IDLE'>('IDLE');
-  const [timeLeft, setTimeLeft] = useState(Number(workTime) || 20);
+  const [phase, setPhase] = useState<'IDLE' | 'PREP' | 'WORK' | 'REST'>('IDLE');
+  const [timeLeft, setTimeLeft] = useState<number>(Number(workTime) || 20);
   const [currentRound, setCurrentRound] = useState(1);
-  const tabataEndTime = useRef(0);
-  const lastTabataBeep = useRef(0);
+  const tabataEndTime = useRef<number>(0);
+  const lastTabataBeep = useRef<number>(0);
 
   const [freeTime, setFreeTime] = useState(0);
-  const [freePhase, setFreePhase] = useState<'Розминка' | 'Основна' | 'Заминка' | 'Зупинено'>('Зупинено');
-  const [workoutNote, setWorkoutNote] = useState('');
+  const [freePhase, setFreePhase] = useState<'Зупинено' | 'Розминка' | 'Основна' | 'Заминка'>('Зупинено');
   const [phaseTimes, setPhaseTimes] = useState({ warmup: 0, main: 0, cooldown: 0 });
-  const lastFreeTick = useRef(Date.now());
+  const lastFreeTick = useRef<number>(0);
 
   const [freeRestTime, setFreeRestTime] = useState<number | ''>(() => Number(safeGetStorage('free_rest_time')) || 60);
-  const [freeRestTimeLeft, setFreeRestTimeLeft] = useState(Number(freeRestTime) || 60);
+  useEffect(() => {
+    if (freeRestTime !== '') safeSetStorage('free_rest_time', String(freeRestTime));
+  }, [freeRestTime]);
+
+  const [freeRestTimeLeft, setFreeRestTimeLeft] = useState<number>(60);
   const [isFreeResting, setIsFreeResting] = useState(false);
-  const freeRestEndTime = useRef(0);
-  const lastFreeRestBeep = useRef(0);
+  const freeRestEndTime = useRef<number>(0);
+  const lastFreeRestBeep = useRef<number>(0);
 
   const [showTimeEdit, setShowTimeEdit] = useState(false);
   const [editTimes, setEditTimes] = useState({ wm: 0, ws: 0, mm: 0, ms: 0, cm: 0, cs: 0 });
+  const [workoutNote, setWorkoutNote] = useState('');
   const [showFinishAddEx, setShowFinishAddEx] = useState(false);
-  const activeName = savedWorkoutData?.plan?.name || savedWorkoutData?.workout?.name || '';
+
+  const activeName =
+    savedWorkoutData?.plan?.name || savedWorkoutData?.workout?.name || 'Вільне тренування';
 
   useEffect(() => {
-    if (typeof workTime === 'number') safeSetStorage('tabata_work', String(workTime));
-    if (typeof restTime === 'number') safeSetStorage('tabata_rest', String(restTime));
-    if (typeof rounds === 'number') safeSetStorage('tabata_rounds', String(rounds));
-    if (typeof freeRestTime === 'number') safeSetStorage('free_rest_time', String(freeRestTime));
-  }, [workTime, restTime, rounds, freeRestTime]);
-
-  const beep = (freq: number, dur: number) => {
-    if (!audioCtx.current) return;
-    const osc = audioCtx.current.createOscillator();
-    osc.connect(audioCtx.current.destination);
-    osc.frequency.value = freq;
-    osc.start();
-    osc.stop(audioCtx.current.currentTime + dur);
-  };
-  const startSilent = () => {
-    if (!audioCtx.current || silentOscRef.current) return;
-    const osc = audioCtx.current.createOscillator();
-    const gain = audioCtx.current.createGain();
-    gain.gain.value = 0.001;
-    osc.connect(gain); gain.connect(audioCtx.current.destination); osc.start();
-    silentOscRef.current = osc;
-  };
-  const stopSilent = () => { if (silentOscRef.current) { silentOscRef.current.stop(); silentOscRef.current.disconnect(); silentOscRef.current = null; } };
-  const initAudio = () => { if (!audioCtx.current) audioCtx.current = new (window.AudioContext || (window as any).webkitAudioContext)(); audioCtx.current.resume(); };
-  const reqWL = async () => { try { if ('wakeLock' in navigator) wakeLockRef.current = await (navigator as any).wakeLock.request('screen'); } catch {} };
-  const relWL = () => { if (wakeLockRef.current) { wakeLockRef.current.release().catch(() => {}); wakeLockRef.current = null; } };
-
-  useEffect(() => {
-    const onVis = () => { if (document.visibilityState === 'visible' && (isRunning || freePhase !== 'Зупинено')) reqWL(); };
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && (isRunning || freePhase !== 'Зупинено')) {
+        reqWL();
+      }
+    };
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [isRunning, freePhase]);
 
-  useEffect(() => { if (phase === 'IDLE') setTimeLeft(Number(workTime) || 20); }, [workTime, phase]);
+  useEffect(() => {
+    if (!isRunning && phase === 'IDLE') setTimeLeft(Number(workTime) || 20);
+  }, [workTime, isRunning, phase]);
 
   useEffect(() => {
     let t: number;
-    const sw = Number(workTime) || 20, sr = Number(restTime) || 10, rnd = Number(rounds) || 8;
+    const sw = Number(workTime) || 20;
+    const sr = Number(restTime) || 10;
+    const rnd = Number(rounds) || 8;
     if (isRunning) {
       t = window.setInterval(() => {
         const rem = Math.ceil((tabataEndTime.current - Date.now()) / 1000);
-        if (rem <= 3 && rem > 0 && lastTabataBeep.current !== rem) { beep(800, 0.1); lastTabataBeep.current = rem; }
+        if (rem <= 3 && rem > 0 && lastTabataBeep.current !== rem) {
+          beep(800, 0.1);
+          lastTabataBeep.current = rem;
+        }
         if (rem <= 0) {
           lastTabataBeep.current = 0;
-          if (phase === 'PREP') { setPhase('WORK'); beep(1200, 0.5); tabataEndTime.current = Date.now() + sw * 1000; }
-          else if (phase === 'WORK') {
-            if (currentRound >= rnd) { setIsRunning(false); setPhase('IDLE'); beep(400, 1); relWL(); stopSilent(); }
-            else { setPhase('REST'); beep(1200, 0.5); tabataEndTime.current = Date.now() + sr * 1000; }
-          } else if (phase === 'REST') { setPhase('WORK'); setCurrentRound(r => r + 1); beep(1200, 0.5); tabataEndTime.current = Date.now() + sw * 1000; }
-        } else setTimeLeft(rem);
+          if (phase === 'PREP') {
+            setPhase('WORK');
+            beep(1200, 0.5);
+            tabataEndTime.current = Date.now() + sw * 1000;
+          } else if (phase === 'WORK') {
+            if (currentRound >= rnd) {
+              setIsRunning(false);
+              setPhase('IDLE');
+              beep(400, 1);
+              relWL();
+              stopSilent();
+            } else {
+              setPhase('REST');
+              beep(1200, 0.5);
+              tabataEndTime.current = Date.now() + sr * 1000;
+            }
+          } else if (phase === 'REST') {
+            setPhase('WORK');
+            setCurrentRound(r => r + 1);
+            beep(1200, 0.5);
+            tabataEndTime.current = Date.now() + sw * 1000;
+          }
+        } else {
+          setTimeLeft(rem);
+        }
       }, 100);
     }
     return () => clearInterval(t);
@@ -691,22 +991,46 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
   const toggleTabata = () => {
     initAudio();
-    if (!isRunning && phase === 'IDLE') { reqWL(); startSilent(); setPhase('PREP'); setCurrentRound(1); tabataEndTime.current = Date.now() + 5000; }
-    else if (!isRunning) { reqWL(); startSilent(); tabataEndTime.current = Date.now() + timeLeft * 1000; }
-    else { relWL(); stopSilent(); }
+    if (!isRunning && phase === 'IDLE') {
+      reqWL();
+      startSilent();
+      setPhase('PREP');
+      setCurrentRound(1);
+      tabataEndTime.current = Date.now() + 5000;
+    } else if (!isRunning) {
+      reqWL();
+      startSilent();
+      tabataEndTime.current = Date.now() + timeLeft * 1000;
+    } else {
+      relWL();
+      stopSilent();
+    }
     setIsRunning(!isRunning);
   };
-  const resetTabata = () => { setPhase('IDLE'); setIsRunning(false); relWL(); stopSilent(); };
+
+  const resetTabata = () => {
+    setPhase('IDLE');
+    setIsRunning(false);
+    relWL();
+    stopSilent();
+  };
 
   useEffect(() => {
     let t: number;
     if (freePhase !== 'Зупинено') {
       lastFreeTick.current = Date.now();
       t = window.setInterval(() => {
-        const now = Date.now(), d = (now - lastFreeTick.current) / 1000;
+        const now = Date.now();
+        const d = (now - lastFreeTick.current) / 1000;
         lastFreeTick.current = now;
         setFreeTime(p => p + d);
-        setPhaseTimes(p => freePhase === 'Розминка' ? { ...p, warmup: p.warmup + d } : freePhase === 'Основна' ? { ...p, main: p.main + d } : { ...p, cooldown: p.cooldown + d });
+        setPhaseTimes(p =>
+          freePhase === 'Розминка'
+            ? { ...p, warmup: p.warmup + d }
+            : freePhase === 'Основна'
+            ? { ...p, main: p.main + d }
+            : { ...p, cooldown: p.cooldown + d }
+        );
       }, 1000);
     }
     return () => clearInterval(t);
@@ -717,9 +1041,17 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     if (isFreeResting) {
       t = window.setInterval(() => {
         const rem = Math.ceil((freeRestEndTime.current - Date.now()) / 1000);
-        if (rem <= 5 && rem > 0 && lastFreeRestBeep.current !== rem) { beep(800, 0.1); lastFreeRestBeep.current = rem; }
-        if (rem <= 0) { beep(1200, 0.5); setIsFreeResting(false); lastFreeRestBeep.current = 0; }
-        else setFreeRestTimeLeft(rem);
+        if (rem <= 5 && rem > 0 && lastFreeRestBeep.current !== rem) {
+          beep(800, 0.1);
+          lastFreeRestBeep.current = rem;
+        }
+        if (rem <= 0) {
+          beep(1200, 0.5);
+          setIsFreeResting(false);
+          lastFreeRestBeep.current = 0;
+        } else {
+          setFreeRestTimeLeft(rem);
+        }
       }, 100);
     }
     return () => clearInterval(t);
@@ -727,66 +1059,148 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFreeRest = () => {
     initAudio();
-    if (!isFreeResting) { const s = Number(freeRestTime) || 60; setFreeRestTimeLeft(s); freeRestEndTime.current = Date.now() + s * 1000; setIsFreeResting(true); }
-    else setIsFreeResting(false);
+    if (!isFreeResting) {
+      const s = Number(freeRestTime) || 60;
+      setFreeRestTimeLeft(s);
+      freeRestEndTime.current = Date.now() + s * 1000;
+      setIsFreeResting(true);
+    } else {
+      setIsFreeResting(false);
+    }
   };
 
-  const startFreePhase = (np: 'Розминка' | 'Основна' | 'Заминка') => { initAudio(); reqWL(); startSilent(); setFreePhase(np); };
+  const startFreePhase = (np: 'Розминка' | 'Основна' | 'Заминка') => {
+    initAudio();
+    reqWL();
+    startSilent();
+    setFreePhase(np);
+  };
+
   const initiateStopFreeWorkout = () => {
-    initAudio(); relWL(); stopSilent(); setIsFreeResting(false); setFreePhase('Зупинено');
+    initAudio();
+    relWL();
+    stopSilent();
+    setIsFreeResting(false);
+    setFreePhase('Зупинено');
     if (savedWorkoutData) {
       setEditTimes({
-        wm: Math.floor(phaseTimes.warmup / 60), ws: Math.floor(phaseTimes.warmup % 60),
-        mm: Math.floor(phaseTimes.main / 60), ms: Math.floor(phaseTimes.main % 60),
-        cm: Math.floor(phaseTimes.cooldown / 60), cs: Math.floor(phaseTimes.cooldown % 60)
+        wm: Math.floor(phaseTimes.warmup / 60),
+        ws: Math.floor(phaseTimes.warmup % 60),
+        mm: Math.floor(phaseTimes.main / 60),
+        ms: Math.floor(phaseTimes.main % 60),
+        cm: Math.floor(phaseTimes.cooldown / 60),
+        cs: Math.floor(phaseTimes.cooldown % 60)
       });
       setShowTimeEdit(true);
-    } else { setFreeTime(0); setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 }); }
+    } else {
+      setFreeTime(0);
+      setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 });
+    }
   };
 
   const clearActiveWorkout = () => {
     if (!window.confirm('Скасувати поточне тренування?')) return;
-    safeRemoveStorage('active_workout_backup');
-    setSavedWorkoutData(null); setFreeTime(0); setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 }); setFreePhase('Зупинено'); navigate('/');
+    localStorage.removeItem('active_workout_backup');
+    setSavedWorkoutData(null);
+    setFreeTime(0);
+    setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 });
+    setFreePhase('Зупинено');
+    navigate('/');
   };
 
   const updateFinishItem = (idx: number, field: keyof WorkoutItem, val: string) => {
-    const n = finishItems.map(i => ({ ...i })); n[idx] = { ...n[idx], [field]: val }; setFinishItems(n);
+    const n = finishItems.map(i => ({ ...i }));
+    n[idx] = { ...n[idx], [field]: val };
+    setFinishItems(n);
   };
 
   const saveFinalFreeWorkout = async () => {
-    const fw = editTimes.wm * 60 + editTimes.ws, fm = editTimes.mm * 60 + editTimes.ms, fc = editTimes.cm * 60 + editTimes.cs;
+    const fw = editTimes.wm * 60 + editTimes.ws;
+    const fm = editTimes.mm * 60 + editTimes.ms;
+    const fc = editTimes.cm * 60 + editTimes.cs;
     const breakdown = `[Розминка: ${formatDuration(fw)} | Основна: ${formatDuration(fm)} | Заминка: ${formatDuration(fc)}]`;
     const allExs = await db.exercises.toArray();
-    const snapItems = finishItems.map(it => { const ex = allExs.find(e => e.id === it.exerciseId); return { ...it, exNameSnapshot: ex?.name, exMuscleSnapshot: ex?.muscle }; });
-    const finalNote = workoutNote.trim() ? [workoutNote.trim(), breakdown].join(String.fromCharCode(10, 10)) : breakdown;
+    const snapItems = finishItems.map(it => {
+      const ex = allExs.find(e => e.id === it.exerciseId);
+      return { ...it, exNameSnapshot: ex?.name, exMuscleSnapshot: ex?.muscle };
+    });
+    const finalNote = workoutNote.trim()
+      ? [workoutNote.trim(), breakdown].join(String.fromCharCode(10, 10))
+      : breakdown;
     await db.history.add({
-      id: generateId(), date: savedWorkoutData?.plan?.date || getLocalDateString(new Date()),
-      workoutId: savedWorkoutData?.plan?.workoutId || savedWorkoutData?.workout?.id, workoutName: activeName,
-      duration: fw + fm + fc, items: snapItems, note: finalNote
+      id: generateId(),
+      date: savedWorkoutData?.plan?.date || getLocalDateString(new Date()),
+      workoutId: savedWorkoutData?.plan?.workoutId || savedWorkoutData?.workout?.id,
+      workoutName: activeName,
+      duration: fw + fm + fc,
+      items: snapItems,
+      note: finalNote
     });
     if (savedWorkoutData?.plan?.id) await db.scheduled.delete(savedWorkoutData.plan.id);
-    safeRemoveStorage('active_workout_backup');
-    setSavedWorkoutData(null); setFreeTime(0); setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 }); setWorkoutNote(''); setShowTimeEdit(false); navigate('/');
+    localStorage.removeItem('active_workout_backup');
+    setSavedWorkoutData(null);
+    setFreeTime(0);
+    setPhaseTimes({ warmup: 0, main: 0, cooldown: 0 });
+    setWorkoutNote('');
+    setShowTimeEdit(false);
+    navigate('/');
   };
 
   return (
-    <TimerContext.Provider value={{
-      mode, setMode, savedWorkoutData, activeName, workTime, setWorkTime, restTime, setRestTime, rounds, setRounds,
-      isRunning, phase, timeLeft, currentRound, toggleTabata, resetTabata, freeTime, freePhase, phaseTimes,
-      freeRestTime, setFreeRestTime, freeRestTimeLeft, isFreeResting, toggleFreeRest, startFreePhase,
-      initiateStopFreeWorkout, clearActiveWorkout, showTimeEdit, setShowTimeEdit, editTimes, setEditTimes,
-      finishItems, setFinishItems, updateFinishItem, workoutNote, setWorkoutNote, saveFinalFreeWorkout, showFinishAddEx, setShowFinishAddEx
-    }}>{children}</TimerContext.Provider>
+    <TimerContext.Provider
+      value={{
+        mode,
+        setMode,
+        savedWorkoutData,
+        activeName,
+        workTime,
+        setWorkTime,
+        restTime,
+        setRestTime,
+        rounds,
+        setRounds,
+        isRunning,
+        phase,
+        timeLeft,
+        currentRound,
+        toggleTabata,
+        resetTabata,
+        freeTime,
+        freePhase,
+        phaseTimes,
+        freeRestTime,
+        setFreeRestTime,
+        freeRestTimeLeft,
+        isFreeResting,
+        toggleFreeRest,
+        startFreePhase,
+        initiateStopFreeWorkout,
+        clearActiveWorkout,
+        showTimeEdit,
+        setShowTimeEdit,
+        editTimes,
+        setEditTimes,
+        finishItems,
+        setFinishItems,
+        updateFinishItem,
+        workoutNote,
+        setWorkoutNote,
+        saveFinalFreeWorkout,
+        showFinishAddEx,
+        setShowFinishAddEx
+      }}
+    >
+      {children}
+    </TimerContext.Provider>
   );
 }
 
 // ==========================================
-// 4. КАЛЕНДАР
+// 4. КАЛЕНДАР (ТАБЛИЦЯ 7 ДНІВ + КАРТКА ДНЯ + ФАКТ/ПЛАН КБЖУ + МІСЯЦЬ)
 // ==========================================
 function CalendarView() {
   const navigate = useNavigate();
-  const { nutritionEnabled, nutritionProfile } = useNutrition();
+  const { nutritionEnabled, nutritionProfile } = useNutritionSettings();
   const nowObj = new Date();
   const todayStr = getLocalDateString(nowObj);
   const currentRealMonth = nowObj.getMonth();
@@ -795,39 +1209,69 @@ function CalendarView() {
   const [view, setView] = useState<'matrix' | 'month'>('matrix');
   const [dayOffset, setDayOffset] = useState(0);
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
-  const [monthStartMonday, setMonthStartMonday] = useState<Date>(() => getMondayOfWeek(new Date(currentRealYear, currentRealMonth, 1)));
+  const [monthStartMonday, setMonthStartMonday] = useState<Date>(() =>
+    getMondayOfWeek(new Date(currentRealYear, currentRealMonth, 1))
+  );
 
   const scheduled = useLiveQuery(() => db.scheduled.toArray());
   const historyData = useLiveQuery(() => db.history.toArray());
   const workouts = useLiveQuery(() => db.workouts.toArray());
   const exercises = useLiveQuery(() => db.exercises.toArray());
+  const selectedDayFoodLogs = useLiveQuery(
+    () => (nutritionEnabled ? db.foodLogs.where('date').equals(selectedDate).toArray() : Promise.resolve([])),
+    [nutritionEnabled, selectedDate]
+  );
 
   const [planModalDate, setPlanModalDate] = useState<string | null>(null);
   const [dayDetailsDate, setDayDetailsDate] = useState<string | null>(null);
   const [activePlanAction, setActivePlanAction] = useState<Scheduled | null>(null);
   const [activeHistoryAction, setActiveHistoryAction] = useState<History | null>(null);
-  const [planSetup, setPlanSetup] = useState<{ date: string; baseWorkoutId: string; editName: string; editItems: WorkoutItem[]; showAddEx: boolean; } | null>(null);
+  const [planSetup, setPlanSetup] = useState<{
+    date: string;
+    baseWorkoutId: string;
+    editName: string;
+    editItems: WorkoutItem[];
+    showAddEx: boolean;
+  } | null>(null);
   const [planNote, setPlanNote] = useState('');
 
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  useEffect(() => { if (!activePlanAction) setPlanNote(''); }, [activePlanAction]);
+  useEffect(() => {
+    if (!activePlanAction) setPlanNote('');
+  }, [activePlanAction]);
 
-  const visibleDays = Array.from({ length: 7 }).map((_, i) => { const d = new Date(); d.setDate(d.getDate() + dayOffset + i - 5); return d; });
+  const visibleDays = Array.from({ length: 7 }).map((_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() + dayOffset + i - 5);
+    return d;
+  });
   const visibleDateStrings = visibleDays.map(getLocalDateString);
 
   const sixWeeks: Date[][] = Array.from({ length: 6 }).map((_, w) =>
-    Array.from({ length: 7 }).map((__, d) => { const dt = new Date(monthStartMonday); dt.setDate(monthStartMonday.getDate() + w * 7 + d); return dt; })
+    Array.from({ length: 7 }).map((__, d) => {
+      const dt = new Date(monthStartMonday);
+      dt.setDate(monthStartMonday.getDate() + w * 7 + d);
+      return dt;
+    })
   );
   const midDate = sixWeeks[2][3];
   const primaryMonth = midDate.getMonth();
   const primaryYear = midDate.getFullYear();
 
-  const shiftMonthWeeks = (weeksDelta: number) => setMonthStartMonday(prev => { const n = new Date(prev); n.setDate(n.getDate() + weeksDelta * 7); return n; });
+  const shiftMonthWeeks = (weeksDelta: number) =>
+    setMonthStartMonday(prev => {
+      const n = new Date(prev);
+      n.setDate(n.getDate() + weeksDelta * 7);
+      return n;
+    });
 
-  const onMatrixTouchStart = (e: React.TouchEvent) => { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
+  const onMatrixTouchStart = (e: React.TouchEvent) => {
+    touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
   const onMatrixTouchEnd = (e: React.TouchEvent) => {
     if (!touchStart.current) return;
-    const dx = e.changedTouches[0].clientX - touchStart.current.x, dy = e.changedTouches[0].clientY - touchStart.current.y;
+    const dx = e.changedTouches[0].clientX - touchStart.current.x;
+    const dy = e.changedTouches[0].clientY - touchStart.current.y;
     touchStart.current = null;
     if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
       const shift = Math.min(7, Math.max(1, Math.round(Math.abs(dx) / 55)));
@@ -835,10 +1279,13 @@ function CalendarView() {
     }
   };
 
-  const onMonthTouchStart = (e: React.TouchEvent) => { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
+  const onMonthTouchStart = (e: React.TouchEvent) => {
+    touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  };
   const onMonthTouchEnd = (e: React.TouchEvent) => {
     if (!touchStart.current) return;
-    const dx = e.changedTouches[0].clientX - touchStart.current.x, dy = e.changedTouches[0].clientY - touchStart.current.y;
+    const dx = e.changedTouches[0].clientX - touchStart.current.x;
+    const dy = e.changedTouches[0].clientY - touchStart.current.y;
     touchStart.current = null;
     if (Math.abs(dy) > 40 && Math.abs(dy) > Math.abs(dx) * 1.2) {
       const weeksShift = Math.min(4, Math.max(1, Math.round(Math.abs(dy) / 70)));
@@ -848,41 +1295,96 @@ function CalendarView() {
 
   const initiatePlanSetup = (date: string, w: Workout) => {
     setSelectedDate(date);
-    setPlanSetup({ date, baseWorkoutId: w.id, editName: w.name, editItems: (w.items || []).map(i => ({ ...i })), showAddEx: false });
+    setPlanSetup({
+      date,
+      baseWorkoutId: w.id,
+      editName: w.name,
+      editItems: (w.items || []).map(i => ({ ...i })),
+      showAddEx: false
+    });
   };
+
   const savePlanSetup = async () => {
     if (!planSetup) return;
-    await db.scheduled.add({ id: generateId(), date: planSetup.date, workoutId: planSetup.baseWorkoutId, name: planSetup.editName, items: planSetup.editItems, isCompleted: false });
+    await db.scheduled.add({
+      id: generateId(),
+      date: planSetup.date,
+      workoutId: planSetup.baseWorkoutId,
+      name: planSetup.editName,
+      items: planSetup.editItems,
+      isCompleted: false
+    });
     setPlanSetup(null);
   };
+
   const handleMarkDone = async (plan: Scheduled) => {
     const w = workouts?.find(x => x.id === plan.workoutId);
-    const items = (plan.items || w?.items || []).map(it => { const ex = exercises?.find(e => e.id === it.exerciseId); return { ...it, exNameSnapshot: ex?.name, exMuscleSnapshot: ex?.muscle }; });
-    await db.history.add({ id: generateId(), date: plan.date, workoutId: plan.workoutId, workoutName: plan.name || w?.name || 'Невідомо', duration: 0, items, note: planNote });
+    const items = (plan.items || w?.items || []).map(it => {
+      const ex = exercises?.find(e => e.id === it.exerciseId);
+      return { ...it, exNameSnapshot: ex?.name, exMuscleSnapshot: ex?.muscle };
+    });
+    await db.history.add({
+      id: generateId(),
+      date: plan.date,
+      workoutId: plan.workoutId,
+      workoutName: plan.name || w?.name || 'Невідомо',
+      duration: 0,
+      items,
+      note: planNote
+    });
     await db.scheduled.delete(plan.id);
     setActivePlanAction(null);
   };
+
   const handleStart = (plan: Scheduled, workout?: Workout) => {
-    const fallback: Workout = workout || { id: plan.workoutId, name: plan.name || 'Тренування', items: plan.items || [], note: '' };
+    const fallback: Workout = workout || {
+      id: plan.workoutId,
+      name: plan.name || 'Тренування',
+      items: plan.items || [],
+      note: ''
+    };
     setActivePlanAction(null);
     navigate('/timer', { state: { plan, workout: fallback } });
   };
+
   const handleCellClickMatrix = (dStr: string, w: Workout, isPlanned: boolean, planObj?: Scheduled) => {
     setSelectedDate(dStr);
-    if (isPlanned && planObj) setActivePlanAction(planObj); else initiatePlanSetup(dStr, w);
+    if (isPlanned && planObj) setActivePlanAction(planObj);
+    else initiatePlanSetup(dStr, w);
   };
 
-  const sortedWorkouts = workouts?.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
-  const activeWorkoutsInPeriod = sortedWorkouts?.filter(w =>
-    historyData?.some(h => visibleDateStrings.includes(h.date) && (h.workoutId === w.id || h.workoutName === w.name)) ||
-    scheduled?.some(s => visibleDateStrings.includes(s.date) && s.workoutId === w.id)
+  const sortedWorkouts = workouts
+    ?.slice()
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
+
+  const activeWorkoutsInPeriod = sortedWorkouts?.filter(
+    w =>
+      historyData?.some(
+        h => visibleDateStrings.includes(h.date) && (h.workoutId === w.id || h.workoutName === w.name)
+      ) || scheduled?.some(s => visibleDateStrings.includes(s.date) && s.workoutId === w.id)
   );
 
   const selectedPlans = scheduled?.filter(s => s.date === selectedDate) || [];
   const selectedHists = historyData?.filter(h => h.date === selectedDate) || [];
+  const isSelectedTrainingDay = selectedPlans.length > 0 || selectedHists.length > 0;
+
   const dayNorm = useMemo(
-    () => calculateNutritionNorm(nutritionProfile, selectedPlans.length > 0 || selectedHists.length > 0),
-    [nutritionProfile, selectedPlans.length, selectedHists.length]
+    () => calculateNutritionNorm(nutritionProfile, isSelectedTrainingDay),
+    [nutritionProfile, isSelectedTrainingDay]
+  );
+
+  const dayEaten = useMemo(
+    () =>
+      (selectedDayFoodLogs || []).reduce(
+        (acc, item) => ({
+          kcal: acc.kcal + (Number(item.kcal) || 0),
+          protein: acc.protein + (Number(item.protein) || 0),
+          fat: acc.fat + (Number(item.fat) || 0),
+          carbs: acc.carbs + (Number(item.carbs) || 0)
+        }),
+        { kcal: 0, protein: 0, fat: 0, carbs: 0 }
+      ),
+    [selectedDayFoodLogs]
   );
 
   const selectedDateFormatted = (() => {
@@ -904,396 +1406,860 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.2</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.3</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
-            <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
-            <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
+            <button
+              type="button"
+              className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`}
+              onClick={() => setView('matrix')}
+            >
+              Таблиця
+            </button>
+            <button
+              type="button"
+              className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`}
+              onClick={() => setView('month')}
+            >
+              Місяць
+            </button>
           </div>
         </div>
         <button
-          onClick={() => { const n = new Date(); setDayOffset(0); setSelectedDate(getLocalDateString(n)); setMonthStartMonday(getMondayOfWeek(new Date(n.getFullYear(), n.getMonth(), 1))); }}
+          type="button"
+          onClick={() => {
+            const n = new Date();
+            setDayOffset(0);
+            setSelectedDate(getLocalDateString(n));
+            setMonthStartMonday(getMondayOfWeek(new Date(n.getFullYear(), n.getMonth(), 1)));
+          }}
           className="text-blue-600 font-bold text-xs bg-blue-50 px-3 py-1.5 rounded-lg"
-        >Сьогодні</button>
+        >
+          Сьогодні
+        </button>
       </div>
 
-      {view === 'month' && (
-        <div className="bg-white rounded-xl shadow-sm p-2.5 mx-0.5 touch-none border border-gray-200" onTouchStart={onMonthTouchStart} onTouchEnd={onMonthTouchEnd}>
-          <div className="flex items-center gap-1.5 mb-2">
-            <select value={primaryMonth} onChange={e => setMonthStartMonday(getMondayOfWeek(new Date(primaryYear, Number(e.target.value), 1)))} className="p-2 border border-gray-300 rounded-lg font-bold bg-gray-50 flex-1 text-sm capitalize">
-              {Array.from({ length: 12 }).map((_, i) => <option key={i} value={i}>{new Date(2000, i).toLocaleDateString('uk-UA', { month: 'long' })}</option>)}
-            </select>
-            <select value={primaryYear} onChange={e => setMonthStartMonday(getMondayOfWeek(new Date(Number(e.target.value), primaryMonth, 1)))} className="p-2 border border-gray-300 rounded-lg font-bold bg-gray-50 w-20 text-sm">
-              {[2024, 2025, 2026, 2027, 2028].map(y => <option key={y} value={y}>{y}</option>)}
-            </select>
-            <div className="flex flex-col gap-0.5">
-              <button onClick={() => shiftMonthWeeks(-1)} className="px-2 py-0.5 bg-gray-100 rounded text-gray-700"><ChevronUp size={14} /></button>
-              <button onClick={() => shiftMonthWeeks(1)} className="px-2 py-0.5 bg-gray-100 rounded text-gray-700"><ChevronDown size={14} /></button>
+      {view === 'matrix' ? (
+        <div className="space-y-2.5">
+          <div
+            onTouchStart={onMatrixTouchStart}
+            onTouchEnd={onMatrixTouchEnd}
+            className="bg-white rounded-xl shadow-sm border overflow-hidden select-none touch-pan-y"
+          >
+            <div className="flex justify-between items-center bg-gray-50 p-1.5 border-b">
+              <button
+                type="button"
+                onClick={() => setDayOffset(p => p - 1)}
+                className="p-1.5 text-gray-500 active:bg-gray-200 rounded"
+              >
+                <ChevronLeft size={16} />
+              </button>
+              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
+                Свайп вліво / вправо або стрілки
+              </span>
+              <button
+                type="button"
+                onClick={() => setDayOffset(p => p + 1)}
+                className="p-1.5 text-gray-500 active:bg-gray-200 rounded"
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
-          </div>
 
-          <div className="flex items-center justify-between mb-2 px-0.5">
-            <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${monthStatusBadge.cls}`}>
-              {monthStatusBadge.label}
-            </span>
-            <div className="flex items-center gap-2 text-[9px] font-bold text-gray-500">
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-slate-300 border border-slate-500 inline-block" /> Попередній</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-200 border border-emerald-600 inline-block" /> Обраний</span>
-              <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-sky-200 border border-sky-600 inline-block" /> Прийдешній</span>
+            <div className="grid grid-cols-[100px_repeat(7,1fr)] border-b bg-gray-50/60">
+              <div className="p-1.5 text-[10px] font-bold text-gray-400 flex items-center">ТРЕНУВАННЯ</div>
+              {visibleDays.map(d => {
+                const dStr = getLocalDateString(d);
+                const isToday = dStr === todayStr;
+                const isSelected = dStr === selectedDate;
+                return (
+                  <div
+                    key={dStr}
+                    onClick={() => setSelectedDate(dStr)}
+                    className={`py-1.5 flex flex-col items-center justify-center border-l cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'bg-blue-600 text-white'
+                        : isToday
+                        ? 'bg-blue-50 text-blue-700 font-bold'
+                        : 'text-gray-500'
+                    }`}
+                  >
+                    <span className="text-[8px] uppercase">{d.toLocaleDateString('uk-UA', { weekday: 'short' })}</span>
+                    <span className="text-[11px] font-bold">{d.getDate()}</span>
+                    <button
+                      type="button"
+                      onClick={e => {
+                        e.stopPropagation();
+                        setSelectedDate(dStr);
+                        setPlanModalDate(dStr);
+                      }}
+                      className={`mt-1 w-5 h-5 rounded-full flex items-center justify-center shadow-sm ${
+                        isSelected ? 'bg-white text-blue-600' : 'bg-blue-100 text-blue-600'
+                      }`}
+                    >
+                      <Plus size={12} />
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-          </div>
 
-          <div className="grid grid-cols-7 gap-1 text-center text-[11px] mb-1.5 text-gray-600 font-bold border-b pb-1">
-            <div>Пн</div><div>Вт</div><div>Ср</div><div>Чт</div><div>Пт</div><div>Сб</div><div>Нд</div>
-          </div>
-
-          <div className="space-y-1.5">
-            {sixWeeks.map((week, wIdx) => (
-              <div key={wIdx} className="grid grid-cols-7 gap-1">
-                {week.map(day => {
-                  const dStr = getLocalDateString(day);
-                  const plans = scheduled?.filter(s => s.date === dStr) || [];
-                  const hists = historyData?.filter(h => h.date === dStr) || [];
-                  const cellMonthIndex = day.getFullYear() * 12 + day.getMonth();
-                  const isPrevMonth = cellMonthIndex < primaryMonthIndex;
-                  const isNextMonth = cellMonthIndex > primaryMonthIndex;
-                  const isFirst = day.getDate() === 1;
+            {activeWorkoutsInPeriod?.map(w => (
+              <div key={w.id} className="grid grid-cols-[100px_repeat(7,1fr)] border-b last:border-0">
+                <div className="p-1.5 flex flex-col justify-center bg-gray-50/30 border-r min-h-[64px]">
+                  <div className="text-[9px] font-bold text-gray-400 uppercase leading-none mb-0.5">
+                    {w.muscle || 'Загальна'}
+                  </div>
+                  <div className="text-[11px] font-bold text-gray-800 leading-tight break-words">{w.name}</div>
+                </div>
+                {visibleDays.map(d => {
+                  const dStr = getLocalDateString(d);
                   const isToday = dStr === todayStr;
-
-                  let bgClass = 'bg-white border-gray-300 shadow-[0_1px_2px_rgba(0,0,0,0.04)]';
-                  let textClass = 'text-gray-900';
-                  let topBorderClass = '';
-
-                  if (isPrevMonth) {
-                    bgClass = 'bg-slate-200 border-slate-400';
-                    textClass = 'text-slate-600';
-                  } else if (isNextMonth) {
-                    bgClass = 'bg-sky-50 border-sky-300';
-                    textClass = 'text-sky-950';
-                    if (day.getDate() <= 7) topBorderClass = 'border-t-[3px] border-t-sky-600';
-                  } else if (isFirst) {
-                    topBorderClass = 'border-t-[3px] border-t-emerald-600';
-                  }
-
-                  let content = null;
-                  if (hists.length > 0) {
-                    const wObj = workouts?.find(w => w.id === hists[0].workoutId || w.name === hists[0].workoutName);
-                    if (isPrevMonth) {
-                      bgClass = 'bg-slate-200 border-slate-400';
-                      textClass = 'text-slate-700 font-bold';
-                    } else if (isNextMonth) {
-                      bgClass = 'bg-sky-100 border-sky-500 shadow-sm';
-                      textClass = 'text-sky-950 font-bold';
-                    } else {
-                      bgClass = 'bg-emerald-200/80 border-emerald-500 shadow-sm';
-                      textClass = 'text-emerald-950 font-bold';
-                    }
-                    content = (
-                      <div className="flex flex-col items-center mt-1 leading-tight">
-                        <span className="text-[9px] font-extrabold truncate max-w-[44px]">{wObj?.muscle || 'Загальна'}</span>
-                        <span className="text-[9px] font-mono font-bold mt-0.5">{formatDuration(hists[0].duration)}</span>
-                      </div>
-                    );
-                  } else if (plans.length > 0) {
-                    const wObj = workouts?.find(w => w.id === plans[0].workoutId);
-                    const pName = plans[0].name || wObj?.name || '?';
-                    bgClass = isNextMonth ? 'bg-indigo-100 border-indigo-500 shadow-sm' : 'bg-blue-100 border-blue-500 shadow-sm';
-                    textClass = 'text-blue-950 font-bold';
-                    content = (
-                      <div className="flex flex-col items-center mt-1 leading-tight">
-                        <span className="text-sm text-blue-700 font-black leading-none">{pName.charAt(0).toUpperCase()}</span>
-                        <span className="text-[8px] font-mono font-bold text-blue-600">план</span>
-                      </div>
-                    );
-                  }
-
-                  const monthShort = day.toLocaleDateString('uk-UA', { month: 'short' }).replace('.', '');
-
+                  const isSelected = dStr === selectedDate;
+                  const hist = historyData?.find(
+                    h => h.date === dStr && (h.workoutId === w.id || h.workoutName === w.name)
+                  );
+                  const plan = scheduled?.find(s => s.date === dStr && s.workoutId === w.id);
+                  const letter = (w.name || '?').trim().charAt(0).toUpperCase();
                   return (
                     <div
                       key={dStr}
-                      onClick={() => setDayDetailsDate(dStr)}
-                      className={`min-h-[70px] flex flex-col items-center pt-1 pb-1 rounded-lg text-xs cursor-pointer border ${bgClass} ${textClass} ${topBorderClass} ${isToday ? 'ring-2 ring-blue-600 ring-offset-1' : ''}`}
+                      onClick={() => {
+                        if (hist) {
+                          setSelectedDate(dStr);
+                          setActiveHistoryAction(hist);
+                        } else {
+                          handleCellClickMatrix(dStr, w, !!plan, plan);
+                        }
+                      }}
+                      className={`border-l flex items-center justify-center p-0.5 cursor-pointer h-16 transition-colors ${
+                        isSelected ? 'bg-blue-50/70' : isToday ? 'bg-blue-50/20' : ''
+                      }`}
                     >
-                      {isFirst ? (
-                        <span className={`text-[9px] leading-none font-black uppercase px-1.5 py-0.5 rounded ${isNextMonth ? 'bg-sky-600 text-white' : 'bg-emerald-700 text-white'}`}>
-                          1 {monthShort}
-                        </span>
+                      {hist ? (
+                        <div className="w-full h-full bg-green-500 text-white rounded flex flex-col items-center justify-center shadow-sm active:bg-green-600">
+                          <span className="text-lg font-black leading-none">{letter}</span>
+                          <span className="text-[9px] font-mono leading-none mt-1 opacity-95">
+                            {formatDuration(hist.duration)}
+                          </span>
+                        </div>
+                      ) : plan ? (
+                        <div className="w-full h-full bg-blue-100 border border-blue-400 text-blue-700 rounded flex flex-col items-center justify-center">
+                          <span className="text-lg font-black leading-none">{letter}</span>
+                          <span className="text-[8px] font-bold uppercase leading-none mt-1">План</span>
+                        </div>
                       ) : (
-                        <span className={`text-[11px] leading-none font-extrabold ${isToday ? 'bg-blue-600 text-white px-1.5 py-0.5 rounded-full' : ''}`}>
-                          {day.getDate()}
-                        </span>
+                        <div className="w-full h-full hover:bg-gray-100 rounded" />
                       )}
-                      {content}
                     </div>
                   );
                 })}
               </div>
             ))}
-          </div>
-        </div>
-      )}
-
-      {view === 'matrix' && (
-        <div className="space-y-3">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-x-auto relative touch-pan-y" onTouchStart={onMatrixTouchStart} onTouchEnd={onMatrixTouchEnd}>
-            <table className="w-full text-left border-collapse table-fixed">
-              <thead>
-                <tr>
-                  <th className="sticky left-0 bg-white z-10 p-1 border-b border-r w-[82px]">
-                    <div className="flex justify-between items-center bg-gray-100 rounded p-0.5">
-                      <button onClick={() => setDayOffset(d => d - 1)} className="p-1 bg-white rounded shadow-sm text-gray-600"><ChevronLeft size={14} /></button>
-                      <button onClick={() => setDayOffset(d => d + 1)} className="p-1 bg-white rounded shadow-sm text-gray-600"><ChevronRight size={14} /></button>
-                    </div>
-                  </th>
-                  {visibleDays.map(day => {
-                    const dStr = getLocalDateString(day), isToday = dStr === todayStr, isSelected = dStr === selectedDate;
-                    return (
-                      <th key={dStr} onClick={() => setSelectedDate(dStr)} className={`py-1.5 px-0.5 border-b text-center cursor-pointer ${isSelected ? 'bg-blue-100/80 border-b-2 border-b-blue-600' : isToday ? 'bg-blue-50/60' : ''}`}>
-                        <div className={`text-[9px] uppercase leading-none ${isSelected || isToday ? 'text-blue-600 font-bold' : 'text-gray-400'}`}>{day.toLocaleDateString('uk-UA', { weekday: 'short' })}</div>
-                        <div className={`text-[11px] font-bold leading-tight mt-0.5 ${isSelected || isToday ? 'text-blue-800' : 'text-gray-800'}`}>{day.getDate()}.{(day.getMonth() + 1).toString().padStart(2, '0')}</div>
-                        <button onClick={e => { e.stopPropagation(); setSelectedDate(dStr); setPlanModalDate(dStr); }} className="mt-1 w-5 h-5 mx-auto rounded-full bg-blue-50 text-blue-600 flex items-center justify-center border border-blue-200/60"><Plus size={12} /></button>
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-              <tbody>
-                {activeWorkoutsInPeriod && activeWorkoutsInPeriod.length > 0 ? activeWorkoutsInPeriod.map(w => (
-                  <tr key={w.id} className="hover:bg-gray-50">
-                    <td className="sticky left-0 bg-white z-10 px-1.5 py-2 border-b border-r w-[82px]" style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
-                      <div className="text-[8px] font-bold text-gray-400 uppercase leading-none mb-1">{w.muscle || 'Загальна'}</div>
-                      <div className="text-[11px] font-bold text-gray-800 leading-tight">{w.name}</div>
-                    </td>
-                    {visibleDays.map(day => {
-                      const dStr = getLocalDateString(day), isSelected = dStr === selectedDate;
-                      const hist = historyData?.find(h => h.date === dStr && (h.workoutId === w.id || h.workoutName === w.name));
-                      const plan = scheduled?.find(s => s.date === dStr && s.workoutId === w.id);
-                      const letter = (plan?.name || w.name || '?').charAt(0).toUpperCase();
-                      return (
-                        <td key={dStr} className={`p-0.5 border-b text-center align-middle border-l border-gray-100 ${isSelected && !hist ? 'bg-blue-50/40' : ''}`}>
-                          {hist ? (
-                            <div onClick={() => { setSelectedDate(dStr); setActiveHistoryAction(hist); }} className="bg-green-100 text-green-800 rounded-md flex flex-col items-center justify-center cursor-pointer w-full h-16 border border-green-200">
-                              <span className="text-base font-black leading-none">{letter}</span>
-                              <span className="text-[10px] mt-1 font-mono leading-none font-bold">{formatDuration(hist.duration)}</span>
-                            </div>
-                          ) : plan ? (
-                            <button onClick={() => handleCellClickMatrix(dStr, w, true, plan)} className="bg-blue-500 text-white rounded-md w-full h-16 shadow-sm flex flex-col items-center justify-center">
-                              <span className="text-base font-black leading-none">{letter}</span>
-                              <span className="text-[10px] mt-1 font-mono text-blue-100 leading-none">план</span>
-                            </button>
-                          ) : (
-                            <div onClick={() => handleCellClickMatrix(dStr, w, false)} className="h-16 w-full rounded flex items-center justify-center text-gray-300 cursor-pointer"><Plus size={14} /></div>
-                          )}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                )) : (
-                  <tr><td colSpan={8} className="p-6 text-center text-xs text-gray-400">У цьому періоді немає тренувань. Натисніть <b>+</b> під датою або свайпніть вліво/вправо.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-3.5">
-            <div className="flex justify-between items-center mb-2.5 pb-2 border-b border-gray-100">
-              <span className="text-xs font-bold uppercase text-gray-500">{selectedDateFormatted}</span>
-              <button onClick={() => setPlanModalDate(selectedDate)} className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg flex items-center gap-1"><Plus size={14} /> План</button>
-            </div>
-
-            {nutritionEnabled && (
-              <div className="mb-3 px-2.5 py-2 rounded-lg bg-amber-50/90 border border-amber-200 flex items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-amber-700 block">
-                    КБЖУ ({dayNorm.isTrainingDay ? 'День тренування' : 'День відпочинку'})
-                  </span>
-                  <span className="font-mono font-bold text-gray-900">
-                    {dayNorm.targetKcal} ккал • Б {dayNorm.protein} / Ж {dayNorm.fat} / В {dayNorm.carbs}
-                  </span>
-                </div>
-                <button
-                  onClick={() => navigate('/nutrition', { state: { date: selectedDate } })}
-                  className="text-[11px] font-bold text-amber-800 bg-white px-2 py-1 rounded border border-amber-300 shrink-0"
-                >
-                  Журнал
-                </button>
+            {(!activeWorkoutsInPeriod || activeWorkoutsInPeriod.length === 0) && (
+              <div className="p-6 text-center text-gray-400 text-xs">
+                Натисніть <b>+</b> під датою, щоб запланувати перше тренування.
               </div>
             )}
+          </div>
 
-            {selectedPlans.length === 0 && selectedHists.length === 0 && (
-              <div className="py-3 text-center">
-                <div className="text-xs text-gray-400 mb-2">На цей день тренувань не заплановано</div>
-                <button onClick={() => setPlanModalDate(selectedDate)} className="w-full py-2.5 bg-blue-50 text-blue-600 rounded-xl font-bold text-xs border border-dashed border-blue-300">+ Запланувати тренування</button>
-              </div>
-            )}
+          {/* КАРТКА ОБРАНОГО ДНЯ ПІД ТАБЛИЦЕЮ */}
+          <div className="bg-white rounded-xl shadow-sm border p-3 space-y-2.5">
+            <div className="flex justify-between items-center">
+              <div className="font-bold text-sm text-gray-800">{selectedDateFormatted}</div>
+              <button
+                type="button"
+                onClick={() => setPlanModalDate(selectedDate)}
+                className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1.5 rounded-lg flex items-center gap-1"
+              >
+                <Plus size={14} /> Додати
+              </button>
+            </div>
 
-            <div className="space-y-3">
-              {selectedPlans.map(plan => {
-                const wObj = workouts?.find(w => w.id === plan.workoutId);
-                const pItems = plan.items || wObj?.items || [];
-                return (
-                  <div key={plan.id} className="bg-blue-50/60 border border-blue-200 rounded-xl p-3">
-                    <div className="flex justify-between items-start mb-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase text-blue-500">{wObj?.muscle || 'Загальна'} • ПЛАН</span>
-                        <h4 className="font-bold text-base text-gray-900">{plan.name || wObj?.name || 'Тренування'}</h4>
+            {selectedPlans.length === 0 && selectedHists.length === 0 ? (
+              <div className="text-xs text-gray-400 py-1">Немає запланованих чи виконаних тренувань</div>
+            ) : (
+              <div className="space-y-2">
+                {selectedPlans.map(p => {
+                  const w = workouts?.find(x => x.id === p.workoutId);
+                  return (
+                    <div
+                      key={p.id}
+                      onClick={() => setActivePlanAction(p)}
+                      className="flex justify-between items-center p-2.5 bg-blue-50/70 border border-blue-200 rounded-xl cursor-pointer active:bg-blue-100"
+                    >
+                      <div className="pr-2">
+                        <div className="text-[10px] font-bold text-blue-600 uppercase">Заплановано</div>
+                        <div className="text-xs font-bold text-gray-900">{p.name || w?.name}</div>
                       </div>
-                      <button onClick={() => setActivePlanAction(plan)} className="text-gray-400 bg-white p-1.5 rounded-lg border"><Edit2 size={15} /></button>
+                      <button
+                        type="button"
+                        onClick={e => {
+                          e.stopPropagation();
+                          handleStart(p, w);
+                        }}
+                        className="px-3.5 py-2 bg-green-600 text-white rounded-lg text-xs font-bold flex items-center gap-1 shrink-0 shadow-sm"
+                      >
+                        <Play size={13} fill="currentColor" /> Старт
+                      </button>
                     </div>
-                    {pItems.length > 0 && (
-                      <div className="bg-white rounded-lg p-2.5 border border-blue-100 space-y-1.5 mb-3">
-                        {pItems.map((it, idx) => (
-                          <div key={idx} className="flex justify-between text-xs border-b border-gray-50 pb-1 last:border-0 last:pb-0">
-                            <span className="font-medium text-gray-800 pr-2">{it.exNameSnapshot || exercises?.find(e => e.id === it.exerciseId)?.name || 'Вправа'}</span>
-                            <span className="font-mono text-gray-500 shrink-0">{[it.weight, it.band, it.reps].filter(Boolean).join(' | ') || '-'}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <button onClick={() => handleStart(plan, wObj)} className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-sm">
-                      <Play size={18} /> Почати тренування
-                    </button>
-                  </div>
-                );
-              })}
-
-              {selectedHists.map(hist => {
-                const wObj = workouts?.find(w => w.id === hist.workoutId || w.name === hist.workoutName);
-                return (
-                  <div key={hist.id} className="bg-green-50/70 border border-green-200 rounded-xl p-3">
-                    <div className="flex justify-between items-center mb-2">
-                      <div>
-                        <span className="text-[10px] font-bold uppercase text-green-600">{wObj?.muscle || 'Загальна'} • ВИКОНАНО</span>
-                        <h4 className="font-bold text-base text-green-900">✓ {hist.workoutName}</h4>
-                      </div>
-                      <span className="text-sm font-mono font-bold bg-green-100 text-green-800 px-2.5 py-1 rounded-lg border border-green-200">{formatDuration(hist.duration)}</span>
+                  );
+                })}
+                {selectedHists.map(h => (
+                  <div
+                    key={h.id}
+                    onClick={() => setActiveHistoryAction(h)}
+                    className="flex justify-between items-center p-2.5 bg-green-50/70 border border-green-200 rounded-xl cursor-pointer active:bg-green-100"
+                  >
+                    <div>
+                      <div className="text-[10px] font-bold text-green-700 uppercase">Виконано</div>
+                      <div className="text-xs font-bold text-gray-900">{h.workoutName}</div>
                     </div>
-                    {hist.items && hist.items.length > 0 && (
-                      <div className="bg-white rounded-lg p-2.5 border border-green-100 space-y-1.5">
-                        {hist.items.map((it, idx) => (
-                          <div key={idx} className="flex justify-between text-xs border-b border-gray-50 pb-1 last:border-0 last:pb-0">
-                            <span className="font-medium text-gray-800 pr-2">{it.exNameSnapshot || exercises?.find(e => e.id === it.exerciseId)?.name || 'Вправа'}</span>
-                            <span className="font-mono text-gray-500 shrink-0">{[it.weight, it.band, it.reps].filter(Boolean).join(' | ') || '-'}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {hist.note && <div className="mt-2 text-xs text-gray-600 bg-white/80 p-2 rounded-lg border border-green-100 whitespace-pre-wrap">{hist.note}</div>}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {planSetup && (
-        <div className="fixed inset-0 bg-black/60 flex items-end justify-center z-[110] p-2 pb-16">
-          <div className="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl max-h-[88vh] flex flex-col">
-            <div className="flex justify-between items-center mb-3 border-b pb-2"><h3 className="font-bold text-lg">План на {planSetup.date}</h3><button onClick={() => setPlanSetup(null)} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button></div>
-            <input value={planSetup.editName} onChange={e => setPlanSetup({ ...planSetup, editName: e.target.value })} placeholder="Назва плану" className="w-full p-2.5 border rounded-lg mb-3 font-bold bg-gray-50" />
-            <div className="flex-1 overflow-y-auto space-y-2.5 mb-3">
-              {planSetup.editItems.map((item, idx) => (
-                <div key={idx} className="p-3 bg-white border rounded-xl shadow-sm">
-                  <div className="flex justify-between items-center mb-2">
-                    <span className="font-bold text-sm text-blue-800">{exercises?.find(e => e.id === item.exerciseId)?.name || 'Вправа'}</span>
-                    <button onClick={() => { const n = [...planSetup.editItems]; n.splice(idx, 1); setPlanSetup({ ...planSetup, editItems: n }); }} className="text-red-400"><Trash2 size={16} /></button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <input type="text" placeholder="Вага" value={item.weight} onChange={e => { const n = [...planSetup.editItems]; n[idx] = { ...n[idx], weight: e.target.value }; setPlanSetup({ ...planSetup, editItems: n }); }} className="p-2 border rounded text-xs bg-gray-50" />
-                    <input type="text" placeholder="Еспандер" value={item.band} onChange={e => { const n = [...planSetup.editItems]; n[idx] = { ...n[idx], band: e.target.value }; setPlanSetup({ ...planSetup, editItems: n }); }} className="p-2 border rounded text-xs bg-gray-50" />
-                    <input type="text" inputMode="text" placeholder="5x8" value={item.reps} onChange={e => { const n = [...planSetup.editItems]; n[idx] = { ...n[idx], reps: e.target.value }; setPlanSetup({ ...planSetup, editItems: n }); }} className="p-2 border rounded text-xs bg-gray-50" />
-                  </div>
-                </div>
-              ))}
-              <button onClick={() => setPlanSetup({ ...planSetup, showAddEx: true })} className="w-full py-3 bg-blue-50 text-blue-600 rounded-lg font-bold border border-dashed border-blue-300 flex justify-center items-center gap-2"><Plus size={18} /> Додати вправу</button>
-            </div>
-            <div className="flex gap-3 shrink-0">
-              <button onClick={() => setPlanSetup(null)} className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">Скасувати</button>
-              <button onClick={savePlanSetup} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold flex justify-center items-center gap-2"><Save size={18} /> Зберегти</button>
-            </div>
-          </div>
-          {planSetup.showAddEx && <ExercisePickerModal exercises={exercises} onClose={() => setPlanSetup({ ...planSetup, showAddEx: false })} onSelect={ex => setPlanSetup({ ...planSetup, editItems: [...planSetup.editItems, { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }], showAddEx: false })} />}
-        </div>
-      )}
-
-      {dayDetailsDate && (
-        <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
-          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 border-b pb-2"><h3 className="font-bold text-lg">Деталі за {dayDetailsDate}</h3><button onClick={() => setDayDetailsDate(null)} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button></div>
-            {historyData?.filter(h => h.date === dayDetailsDate).map(h => (
-              <div key={h.id} className="mb-3 p-3.5 bg-green-50 border border-green-200 rounded-xl">
-                <div className="flex justify-between items-center mb-1"><span className="font-bold text-green-800">✓ {h.workoutName}</span><span className="text-xs font-mono bg-green-100 text-green-800 px-2 py-1 rounded">{formatDuration(h.duration)}</span></div>
-                {h.note && <div className="text-xs text-gray-700 bg-white p-2 rounded border whitespace-pre-wrap mb-2">{h.note}</div>}
-                <button onClick={() => { if (window.confirm('Видалити запис з історії?')) db.history.delete(h.id); }} className="w-full bg-red-100 text-red-600 p-2 rounded-lg font-bold text-xs flex justify-center items-center gap-1"><Trash2 size={14} /> Видалити запис</button>
-              </div>
-            ))}
-            {scheduled?.filter(s => s.date === dayDetailsDate).map(p => {
-              const w = workouts?.find(x => x.id === p.workoutId);
-              return (
-                <div key={p.id} className="mb-3 p-3.5 bg-gray-50 border rounded-xl">
-                  <div className="font-bold text-gray-800 mb-2">ПЛАН: {p.name || w?.name || 'Видалене'}</div>
-                  <div className="flex gap-2">
-                    <button onClick={() => { setDayDetailsDate(null); handleStart(p, w); }} className="flex-1 bg-blue-500 text-white p-2.5 rounded-lg font-bold text-xs flex justify-center items-center gap-1"><Play size={15} /> СТАРТ</button>
-                    <button onClick={() => { setDayDetailsDate(null); setActivePlanAction(p); }} className="flex-1 bg-gray-200 text-gray-800 p-2.5 rounded-lg font-bold text-xs flex justify-center items-center gap-1"><CheckCircle2 size={15} /> ВІДМІТИТИ</button>
-                    <button onClick={() => { if (window.confirm('Видалити план?')) db.scheduled.delete(p.id); }} className="bg-red-50 text-red-500 p-2.5 rounded-lg"><Trash2 size={15} /></button>
-                  </div>
-                </div>
-              );
-            })}
-            <button onClick={() => { setPlanModalDate(dayDetailsDate); setDayDetailsDate(null); }} className="w-full mt-2 p-3 bg-blue-50 text-blue-600 rounded-lg font-bold border border-dashed border-blue-300">+ Додати план на цей день</button>
-          </div>
-        </div>
-      )}
-
-      {activePlanAction && (
-        <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
-          <div className="bg-white w-full rounded-t-2xl p-4">
-            <div className="flex justify-between items-center mb-4 border-b pb-2"><h3 className="font-bold text-lg">Дія з планом</h3><button onClick={() => setActivePlanAction(null)} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button></div>
-            <div className="space-y-3">
-              <button onClick={() => { const w = workouts?.find(x => x.id === activePlanAction.workoutId); handleStart(activePlanAction, w); }} className="w-full bg-blue-600 text-white p-4 rounded-xl font-bold flex items-center justify-center gap-2"><Play size={20} /> Почати (Фактичний час)</button>
-              <div className="bg-gray-50 p-3 rounded-xl border">
-                <textarea value={planNote} onChange={e => setPlanNote(e.target.value)} placeholder="Примітка..." className="w-full p-2.5 border rounded-lg mb-2 bg-white text-sm min-h-[60px]" />
-                <button onClick={() => handleMarkDone(activePlanAction)} className="w-full bg-gray-200 text-gray-800 p-3 rounded-lg font-bold flex items-center justify-center gap-2"><CheckCircle2 size={18} /> Відмітити ВИКОНАНО</button>
-              </div>
-              <button onClick={async () => { if (window.confirm('Видалити план?')) { await db.scheduled.delete(activePlanAction.id); setActivePlanAction(null); } }} className="w-full bg-red-50 text-red-600 p-3 rounded-xl font-bold flex items-center justify-center gap-2"><Trash2 size={18} /> Видалити план</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {activeHistoryAction && (
-        <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
-          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-3 border-b pb-2"><h3 className="font-bold text-lg text-green-800 flex items-center gap-2"><CheckCircle2 /> {activeHistoryAction.workoutName}</h3><button onClick={() => setActiveHistoryAction(null)} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button></div>
-            <div className="text-2xl font-mono text-gray-800 mb-3">{formatDuration(activeHistoryAction.duration)}</div>
-            {activeHistoryAction.items && activeHistoryAction.items.length > 0 && (
-              <div className="mb-3 bg-gray-50 p-3 rounded-xl border space-y-1">
-                {activeHistoryAction.items.map((it, idx) => (
-                  <div key={idx} className="text-xs flex justify-between border-b border-gray-200/60 pb-1 last:border-0">
-                    <span className="font-medium pr-2">{it.exNameSnapshot || exercises?.find(e => e.id === it.exerciseId)?.name || 'Вправа'}</span>
-                    <span className="font-mono text-gray-600 shrink-0">{[it.weight, it.band, it.reps].filter(Boolean).join(' | ') || '-'}</span>
+                    <span className="font-mono text-xs font-bold text-green-700 bg-white px-2.5 py-1 rounded border border-green-200">
+                      {formatDuration(h.duration)}
+                    </span>
                   </div>
                 ))}
               </div>
             )}
-            {activeHistoryAction.note && <div className="mb-4 bg-gray-50 p-3 rounded-xl border text-sm whitespace-pre-wrap">{activeHistoryAction.note}</div>}
-            <button onClick={() => { if (window.confirm('Видалити запис з історії?')) { db.history.delete(activeHistoryAction.id); setActiveHistoryAction(null); } }} className="w-full bg-red-100 text-red-600 p-3 rounded-xl font-bold flex items-center justify-center gap-2"><Trash2 size={18} /> Видалити з історії</button>
+
+            {nutritionEnabled && (() => {
+              const kcalPct = Math.min(
+                100,
+                Math.round((dayEaten.kcal / Math.max(1, dayNorm.targetKcal)) * 100)
+              );
+              const kcalDiff = dayNorm.targetKcal - Math.round(dayEaten.kcal);
+
+              return (
+                <div
+                  onClick={() => navigate('/nutrition', { state: { date: selectedDate } })}
+                  className="pt-2.5 border-t border-gray-100 cursor-pointer active:scale-[0.99] transition-transform"
+                >
+                  <div className="p-2.5 rounded-xl bg-emerald-50/80 border border-emerald-200 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-900">
+                        КБЖУ ({isSelectedTrainingDay ? 'день тренування' : 'відпочинок'})
+                      </span>
+                      <span className={`font-bold ${kcalDiff >= 0 ? 'text-emerald-700' : 'text-red-600'}`}>
+                        {kcalDiff >= 0 ? `Залишок: ${kcalDiff} ккал` : `Перебір: +${Math.abs(kcalDiff)} ккал`}
+                      </span>
+                    </div>
+
+                    <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full transition-all ${kcalDiff >= 0 ? 'bg-emerald-500' : 'bg-red-500'}`}
+                        style={{ width: `${kcalPct}%` }}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1 text-center text-[10px]">
+                      <div className="bg-white/90 rounded-lg py-1 px-1 border border-emerald-100">
+                        <div className="text-gray-400 text-[9px] uppercase font-bold">Ккал</div>
+                        <div className="font-mono font-bold text-gray-900">
+                          {Math.round(dayEaten.kcal)}
+                          <span className="text-gray-400 font-normal">/{dayNorm.targetKcal}</span>
+                        </div>
+                      </div>
+                      <div className="bg-white/90 rounded-lg py-1 px-1 border border-emerald-100">
+                        <div className="text-gray-400 text-[9px] uppercase font-bold">Білки</div>
+                        <div className="font-mono font-bold text-gray-900">
+                          {Math.round(dayEaten.protein)}
+                          <span className="text-gray-400 font-normal">/{dayNorm.protein}г</span>
+                        </div>
+                      </div>
+                      <div className="bg-white/90 rounded-lg py-1 px-1 border border-emerald-100">
+                        <div className="text-gray-400 text-[9px] uppercase font-bold">Жири</div>
+                        <div className="font-mono font-bold text-gray-900">
+                          {Math.round(dayEaten.fat)}
+                          <span className="text-gray-400 font-normal">/{dayNorm.fat}г</span>
+                        </div>
+                      </div>
+                      <div className="bg-white/90 rounded-lg py-1 px-1 border border-emerald-100">
+                        <div className="text-gray-400 text-[9px] uppercase font-bold">Вугл.</div>
+                        <div className="font-mono font-bold text-gray-900">
+                          {Math.round(dayEaten.carbs)}
+                          <span className="text-gray-400 font-normal">/{dayNorm.carbs}г</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+        </div>
+      ) : (
+        <div
+          onTouchStart={onMonthTouchStart}
+          onTouchEnd={onMonthTouchEnd}
+          className="bg-white p-3 rounded-xl shadow-sm border select-none touch-pan-x"
+        >
+          <div className="flex justify-between items-center mb-2.5 gap-1">
+            <button
+              type="button"
+              onClick={() => shiftMonthWeeks(-1)}
+              className="p-2 bg-gray-100 rounded-lg active:bg-gray-200"
+            >
+              <ChevronUp size={18} />
+            </button>
+            <div className="flex flex-col items-center">
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={primaryMonth}
+                  onChange={e =>
+                    setMonthStartMonday(getMondayOfWeek(new Date(primaryYear, Number(e.target.value), 1)))
+                  }
+                  className="bg-gray-100 font-bold text-sm px-2.5 py-1.5 rounded-lg outline-none capitalize"
+                >
+                  {Array.from({ length: 12 }).map((_, m) => (
+                    <option key={m} value={m}>
+                      {new Date(2024, m, 1).toLocaleDateString('uk-UA', { month: 'long' })}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={primaryYear}
+                  onChange={e =>
+                    setMonthStartMonday(getMondayOfWeek(new Date(Number(e.target.value), primaryMonth, 1)))
+                  }
+                  className="bg-gray-100 font-bold text-sm px-2.5 py-1.5 rounded-lg outline-none"
+                >
+                  {Array.from({ length: 12 }).map((_, i) => {
+                    const y = currentRealYear - 2 + i;
+                    return (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+              <span
+                className={`mt-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wide ${monthStatusBadge.cls}`}
+              >
+                {monthStatusBadge.label}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => shiftMonthWeeks(1)}
+              className="p-2 bg-gray-100 rounded-lg active:bg-gray-200"
+            >
+              <ChevronDown size={18} />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-gray-500 mb-1.5">
+            {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'].map(d => (
+              <div key={d}>{d}</div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-1">
+            {sixWeeks.flat().map(dt => {
+              const dStr = getLocalDateString(dt);
+              const isToday = dStr === todayStr;
+              const m = dt.getMonth();
+              const y = dt.getFullYear();
+              const cellMonthIndex = y * 12 + m;
+              const isCurrentRealMonth = m === currentRealMonth && y === currentRealYear;
+              const isPrimaryViewMonth = m === primaryMonth && y === primaryYear;
+
+              const dayPlans = scheduled?.filter(s => s.date === dStr) || [];
+              const dayHists = historyData?.filter(h => h.date === dStr) || [];
+              const hasAny = dayPlans.length > 0 || dayHists.length > 0;
+
+              let cellBg = 'bg-white border-gray-300 text-gray-800';
+              if (isCurrentRealMonth) {
+                cellBg = 'bg-blue-50/75 border-blue-300 text-gray-900';
+              } else if (!isPrimaryViewMonth) {
+                cellBg =
+                  cellMonthIndex < primaryMonthIndex
+                    ? 'bg-slate-200/80 border-slate-300 text-slate-600'
+                    : 'bg-sky-100/75 border-sky-200 text-sky-900';
+              }
+
+              return (
+                <div
+                  key={dStr}
+                  onClick={() => {
+                    setSelectedDate(dStr);
+                    setDayDetailsDate(dStr);
+                  }}
+                  className={`min-h-[60px] border rounded-lg p-1 flex flex-col justify-between cursor-pointer transition-colors ${cellBg} ${
+                    isToday ? 'ring-2 ring-blue-600 font-bold' : ''
+                  }`}
+                >
+                  <div className="flex justify-between items-start leading-none">
+                    <span className={`text-[11px] font-bold ${isToday ? 'text-blue-700' : ''}`}>
+                      {dt.getDate() === 1 ? (
+                        <span className="text-[9px] font-black uppercase bg-gray-800 text-white px-1 py-0.5 rounded">
+                          1 {dt.toLocaleDateString('uk-UA', { month: 'short' }).replace('.', '')}
+                        </span>
+                      ) : (
+                        dt.getDate()
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5 mt-1 overflow-hidden">
+                    {dayHists.map(h => (
+                      <div
+                        key={h.id}
+                        className="bg-green-600 text-white rounded px-1 py-0.5 flex flex-col items-center leading-none shadow-xs"
+                      >
+                        <span className="text-[11px] font-black">
+                          {(h.workoutName || '?').trim().charAt(0).toUpperCase()}
+                        </span>
+                        <span className="text-[8px] font-mono mt-0.5">{formatDuration(h.duration)}</span>
+                      </div>
+                    ))}
+                    {dayPlans.map(p => {
+                      const w = workouts?.find(x => x.id === p.workoutId);
+                      const wName = p.name || w?.name || '?';
+                      return (
+                        <div
+                          key={p.id}
+                          className="bg-white border border-blue-500 text-blue-800 rounded px-1 py-0.5 flex items-center justify-center leading-none"
+                        >
+                          <span className="text-[11px] font-black">{wName.trim().charAt(0).toUpperCase()}</span>
+                        </div>
+                      );
+                    })}
+                    {!hasAny && <div className="h-3" />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="mt-2.5 flex flex-wrap justify-between items-center gap-2 text-[10px] text-gray-500 px-0.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-blue-100 border border-blue-400 inline-block" /> Поточний
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-xs bg-slate-200 border border-slate-400 inline-block" /> Сусідній
+              </span>
+            </div>
+            <span>Свайп вгору/вниз або стрілки</span>
           </div>
         </div>
       )}
 
+      {/* МОДАЛКА: ОБРАТИ ТРЕНУВАННЯ ДЛЯ ПЛАНУ */}
       {planModalDate && (
         <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
-          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[70vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-3"><h3 className="font-bold text-lg">План на {planModalDate}</h3><button onClick={() => setPlanModalDate(null)} className="text-red-500 bg-red-50 rounded-full p-1"><X size={20} /></button></div>
+          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[75vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-4 border-b pb-2">
+              <h3 className="font-bold text-lg">План на {planModalDate}</h3>
+              <button
+                type="button"
+                onClick={() => setPlanModalDate(null)}
+                className="text-gray-400 bg-gray-100 rounded-full p-1"
+              >
+                <X size={20} />
+              </button>
+            </div>
             <div className="space-y-2">
               {sortedWorkouts?.map(w => (
-                <button key={w.id} onClick={() => { const d = planModalDate; setPlanModalDate(null); initiatePlanSetup(d, w); }} className="w-full text-left p-3.5 bg-gray-50 rounded-xl font-bold border flex justify-between items-center">
-                  <span>{w.name}</span><span className="text-[10px] text-gray-400 uppercase">{w.muscle || 'Загальна'}</span>
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => {
+                    initiatePlanSetup(planModalDate, w);
+                    setPlanModalDate(null);
+                  }}
+                  className="w-full text-left p-3 bg-gray-50 border rounded-lg font-medium active:bg-blue-50 flex justify-between items-center"
+                >
+                  <div>
+                    <div className="text-[10px] font-bold text-gray-400 uppercase">{w.muscle || 'Загальна'}</div>
+                    <div className="font-bold text-gray-800">{w.name}</div>
+                  </div>
+                  <Plus size={18} className="text-blue-500" />
                 </button>
               ))}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* МОДАЛКА: НАЛАШТУВАННЯ КОНКРЕТНОГО ТРЕНУВАННЯ ПЕРЕД ПЛАНУВАННЯМ */}
+      {planSetup && (
+        <div className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center z-[110] p-2 pb-16 sm:pb-2">
+          <div className="bg-white w-full max-w-md rounded-2xl p-4 max-h-[85vh] flex flex-col shadow-2xl">
+            <div className="flex justify-between items-center mb-3 border-b pb-2 shrink-0">
+              <div>
+                <span className="text-[10px] font-bold text-blue-600 uppercase">
+                  Налаштування на {planSetup.date}
+                </span>
+                <h3 className="font-bold text-lg text-gray-800">Корекція тренування</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPlanSetup(null)}
+                className="text-gray-400 bg-gray-100 rounded-full p-1"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="overflow-y-auto flex-1 space-y-3 pr-1">
+              <div>
+                <label className="text-[10px] font-bold text-gray-400 uppercase">Назва на цей день</label>
+                <input
+                  value={planSetup.editName}
+                  onChange={e => setPlanSetup({ ...planSetup, editName: e.target.value })}
+                  className="w-full p-2.5 border rounded-lg bg-gray-50 font-bold text-gray-800 mt-1"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-bold text-gray-500 uppercase">Вправи ({planSetup.editItems.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setPlanSetup({ ...planSetup, showAddEx: true })}
+                    className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded flex items-center gap-1"
+                  >
+                    <Plus size={14} /> Додати вправу
+                  </button>
+                </div>
+
+                {planSetup.editItems.map((it, idx) => {
+                  const exName = exercises?.find(e => e.id === it.exerciseId)?.name || 'Невідома вправа';
+                  return (
+                    <div key={idx} className="bg-gray-50 p-2.5 rounded-lg border relative space-y-2">
+                      <div className="flex justify-between items-start gap-2">
+                        <span className="font-bold text-xs text-blue-900">
+                          {idx + 1}. {exName}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (idx === 0) return;
+                              const arr = [...planSetup.editItems];
+                              [arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]];
+                              setPlanSetup({ ...planSetup, editItems: arr });
+                            }}
+                            disabled={idx === 0}
+                            className="p-1 text-gray-400 disabled:opacity-30"
+                          >
+                            <ChevronUp size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (idx === planSetup.editItems.length - 1) return;
+                              const arr = [...planSetup.editItems];
+                              [arr[idx + 1], arr[idx]] = [arr[idx], arr[idx + 1]];
+                              setPlanSetup({ ...planSetup, editItems: arr });
+                            }}
+                            disabled={idx === planSetup.editItems.length - 1}
+                            className="p-1 text-gray-400 disabled:opacity-30"
+                          >
+                            <ChevronDown size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPlanSetup({
+                                ...planSetup,
+                                editItems: planSetup.editItems.filter((_, i) => i !== idx)
+                              })
+                            }
+                            className="p-1 text-red-400"
+                          >
+                            <Trash2 size={16} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <input
+                          value={it.weight}
+                          onChange={e => {
+                            const arr = [...planSetup.editItems];
+                            arr[idx] = { ...arr[idx], weight: e.target.value };
+                            setPlanSetup({ ...planSetup, editItems: arr });
+                          }}
+                          placeholder="Вага"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                        <input
+                          value={it.band}
+                          onChange={e => {
+                            const arr = [...planSetup.editItems];
+                            arr[idx] = { ...arr[idx], band: e.target.value };
+                            setPlanSetup({ ...planSetup, editItems: arr });
+                          }}
+                          placeholder="Еспандер"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                        <input
+                          value={it.reps}
+                          onChange={e => {
+                            const arr = [...planSetup.editItems];
+                            arr[idx] = { ...arr[idx], reps: e.target.value };
+                            setPlanSetup({ ...planSetup, editItems: arr });
+                          }}
+                          placeholder="Повтори"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="pt-3 border-t mt-3 shrink-0 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPlanSetup(null)}
+                className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-bold text-sm"
+              >
+                Скасувати
+              </button>
+              <button
+                type="button"
+                onClick={savePlanSetup}
+                className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold text-sm shadow-md"
+              >
+                Запланувати
+              </button>
+            </div>
+
+            {planSetup.showAddEx && (
+              <ExercisePickerModal
+                exercises={exercises || []}
+                onSelect={ex => {
+                  setPlanSetup({
+                    ...planSetup,
+                    editItems: [
+                      ...planSetup.editItems,
+                      { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }
+                    ],
+                    showAddEx: false
+                  });
+                }}
+                onClose={() => setPlanSetup({ ...planSetup, showAddEx: false })}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* МОДАЛКА: ДІЇ З ЗАПЛАНОВАНИМ ТРЕНУВАННЯМ */}
+      {activePlanAction && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[105]">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl max-h-[85vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-1">
+              <span className="text-xs font-bold text-blue-600 uppercase">{activePlanAction.date}</span>
+              <button
+                type="button"
+                onClick={() => setActivePlanAction(null)}
+                className="text-gray-400"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <h3 className="font-bold text-xl mb-3">
+              {activePlanAction.name || workouts?.find(w => w.id === activePlanAction.workoutId)?.name}
+            </h3>
+
+            {(activePlanAction.items || workouts?.find(w => w.id === activePlanAction.workoutId)?.items)?.length ? (
+              <div className="bg-gray-50 p-3 rounded-lg mb-4 text-xs space-y-1.5 border">
+                <div className="font-bold text-gray-500 uppercase text-[10px]">Склад тренування:</div>
+                {(activePlanAction.items || workouts?.find(w => w.id === activePlanAction.workoutId)?.items)?.map(
+                  (it, i) => (
+                    <div key={i} className="flex justify-between">
+                      <span>{exercises?.find(e => e.id === it.exerciseId)?.name || 'Видалена вправа'}</span>
+                      <span className="text-gray-400 font-mono">
+                        [{it.weight || '-'} | {it.reps || '-'}]
+                      </span>
+                    </div>
+                  )
+                )}
+              </div>
+            ) : null}
+
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={() =>
+                  handleStart(
+                    activePlanAction,
+                    workouts?.find(w => w.id === activePlanAction.workoutId)
+                  )
+                }
+                className="w-full bg-green-600 text-white py-3.5 rounded-xl font-bold flex items-center justify-center gap-2 shadow-md"
+              >
+                <Play size={18} fill="currentColor" /> Почати з таймером
+              </button>
+              <div className="pt-2 border-t mt-2">
+                <textarea
+                  value={planNote}
+                  onChange={e => setPlanNote(e.target.value)}
+                  placeholder="Примітка (якщо без таймера)..."
+                  className="w-full p-2.5 border rounded-lg text-sm bg-gray-50 mb-2 min-h-[55px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleMarkDone(activePlanAction)}
+                  className="w-full bg-blue-50 text-blue-700 py-3 rounded-xl font-bold border border-blue-200 flex items-center justify-center gap-2 text-sm"
+                >
+                  <CheckCircle2 size={16} /> Виконано без таймера (--:--)
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm('Видалити заплановане тренування?')) {
+                    db.scheduled.delete(activePlanAction.id);
+                    setActivePlanAction(null);
+                  }
+                }}
+                className="w-full text-red-500 py-2 font-medium text-xs mt-1"
+              >
+                Видалити план
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* МОДАЛКА: ПЕРЕГЛЯД / ВИДАЛЕННЯ ВИКОНАНОГО ТРЕНУВАННЯ */}
+      {activeHistoryAction && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[105]">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl max-h-[85vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-2">
+              <span className="text-xs font-bold text-green-600 uppercase">
+                Виконано • {activeHistoryAction.date}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveHistoryAction(null)}
+                className="text-gray-400"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <h3 className="font-bold text-xl mb-1">{activeHistoryAction.workoutName}</h3>
+            <div className="text-sm font-mono font-bold text-gray-500 mb-4">
+              Час: {formatDuration(activeHistoryAction.duration)}
+            </div>
+
+            {activeHistoryAction.items && activeHistoryAction.items.length > 0 && (
+              <div className="bg-gray-50 p-3 rounded-xl mb-4 text-xs space-y-1.5 border">
+                <div className="font-bold text-gray-500 uppercase text-[10px]">Виконані вправи:</div>
+                {activeHistoryAction.items.map((it, i) => (
+                  <div key={i} className="flex justify-between border-b border-gray-100 pb-1 last:border-0">
+                    <span>
+                      {it.exNameSnapshot ||
+                        exercises?.find(e => e.id === it.exerciseId)?.name ||
+                        'Видалена'}
+                    </span>
+                    <span className="text-gray-500 font-mono">
+                      [{it.weight || '-'} | {it.reps || '-'}]
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {activeHistoryAction.note && (
+              <div className="bg-yellow-50/70 p-3 rounded-xl border border-yellow-200 text-xs text-gray-700 mb-4 whitespace-pre-wrap">
+                <div className="font-bold text-yellow-800 uppercase text-[10px] mb-1">Примітка:</div>
+                {activeHistoryAction.note}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                if (window.confirm('Видалити запис з історії?')) {
+                  db.history.delete(activeHistoryAction.id);
+                  setActiveHistoryAction(null);
+                }
+              }}
+              className="w-full bg-red-50 text-red-600 border border-red-200 py-3 rounded-xl font-bold text-sm"
+            >
+              Видалити з історії
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* МОДАЛКА: ДЕТАЛІ ДНЯ У РЕЖИМІ МІСЯЦЬ */}
+      {dayDetailsDate && (
+        <div className="fixed inset-0 bg-black/50 flex items-end z-[100] pb-20">
+          <div className="bg-white w-full rounded-t-2xl p-4 max-h-[80vh] overflow-y-auto">
+            <div className="flex justify-between items-center mb-4 border-b pb-2">
+              <h3 className="font-bold text-lg">{dayDetailsDate}</h3>
+              <button
+                type="button"
+                onClick={() => setDayDetailsDate(null)}
+                className="text-gray-400 bg-gray-100 rounded-full p-1"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="space-y-3 mb-4">
+              {historyData
+                ?.filter(h => h.date === dayDetailsDate)
+                .map(h => (
+                  <div
+                    key={h.id}
+                    onClick={() => {
+                      setDayDetailsDate(null);
+                      setActiveHistoryAction(h);
+                    }}
+                    className="p-3 bg-green-50 border border-green-200 rounded-xl flex justify-between items-center cursor-pointer"
+                  >
+                    <div>
+                      <div className="font-bold text-green-900">{h.workoutName}</div>
+                      <div className="text-xs text-green-700 font-mono">
+                        Час: {formatDuration(h.duration)}
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-green-700 bg-white px-2 py-1 rounded border">
+                      Деталі
+                    </span>
+                  </div>
+                ))}
+              {scheduled
+                ?.filter(s => s.date === dayDetailsDate)
+                .map(s => {
+                  const w = workouts?.find(x => x.id === s.workoutId);
+                  return (
+                    <div
+                      key={s.id}
+                      onClick={() => {
+                        setDayDetailsDate(null);
+                        setActivePlanAction(s);
+                      }}
+                      className="p-3 bg-blue-50 border border-blue-200 rounded-xl flex justify-between items-center cursor-pointer"
+                    >
+                      <div>
+                        <div className="text-[10px] font-bold text-blue-600 uppercase">Заплановано</div>
+                        <div className="font-bold text-blue-900">{s.name || w?.name}</div>
+                      </div>
+                      <span className="text-xs font-bold text-blue-700 bg-white px-2 py-1 rounded border">
+                        Відкрити
+                      </span>
+                    </div>
+                  );
+                })}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const d = dayDetailsDate;
+                setDayDetailsDate(null);
+                setPlanModalDate(d);
+              }}
+              className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold flex items-center justify-center gap-2"
+            >
+              <Plus size={18} /> Запланувати тренування
+            </button>
           </div>
         </div>
       )}
@@ -1302,12 +2268,12 @@ function CalendarView() {
 }
 
 // ==========================================
-// 5. ШАБЛОНИ ТРЕНУВАНЬ
+// 5. РЕДАКТОР ШАБЛОНІВ ТРЕНУВАНЬ
 // ==========================================
 function Workouts() {
   const workouts = useLiveQuery(() => db.workouts.toArray());
   const exercises = useLiveQuery(() => db.exercises.toArray());
-
+  const { muscleGroups } = useMuscleGroups();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [muscle, setMuscle] = useState('Загальна');
@@ -1316,48 +2282,147 @@ function Workouts() {
   const [groupsModalOpen, setGroupsModalOpen] = useState(false);
 
   const startEdit = (w: Workout | null) => {
-    if (w) { setEditingId(w.id); setName(w.name); setMuscle(w.muscle || 'Загальна'); setItems((w.items || []).map(i => ({ ...i }))); }
-    else { setEditingId('new'); setName(''); setMuscle('Загальна'); setItems([]); }
+    if (w) {
+      setEditingId(w.id);
+      setName(w.name);
+      setMuscle(w.muscle || 'Загальна');
+      setItems((w.items || []).map(i => ({ ...i })));
+    } else {
+      setEditingId('new');
+      setName('');
+      setMuscle(muscleGroups[0] || 'Загальна');
+      setItems([]);
+    }
   };
+
   const saveWorkout = async () => {
     if (!name.trim()) return;
-    if (editingId === 'new') await db.workouts.add({ id: generateId(), name, muscle, items, note: '' });
-    else if (editingId) await db.workouts.update(editingId, { name, muscle, items });
+    const data = { name: name.trim(), muscle, items, note: '' };
+    if (editingId === 'new') await db.workouts.add({ id: generateId(), ...data });
+    else if (editingId) await db.workouts.update(editingId, data);
     setEditingId(null);
   };
-  const updateItem = (idx: number, f: keyof WorkoutItem, v: string) => { const n = items.map(i => ({ ...i })); n[idx] = { ...n[idx], [f]: v }; setItems(n); };
-  const moveItem = (idx: number, dir: -1 | 1) => { const t = idx + dir; if (t < 0 || t >= items.length) return; const n = [...items]; [n[idx], n[t]] = [n[t], n[idx]]; setItems(n); };
+
+  const updateItem = (idx: number, field: keyof WorkoutItem, val: string) => {
+    const n = items.map(i => ({ ...i }));
+    n[idx] = { ...n[idx], [field]: val };
+    setItems(n);
+  };
+
+  const moveUp = (idx: number) => {
+    if (idx === 0) return;
+    const n = [...items];
+    [n[idx - 1], n[idx]] = [n[idx], n[idx - 1]];
+    setItems(n);
+  };
+
+  const moveDown = (idx: number) => {
+    if (idx === items.length - 1) return;
+    const n = [...items];
+    [n[idx + 1], n[idx]] = [n[idx], n[idx + 1]];
+    setItems(n);
+  };
 
   if (editingId) {
     return (
       <div className="p-4 pb-24">
         <div className="flex justify-between items-center mb-4">
-          <button onClick={() => setEditingId(null)} className="text-gray-500 font-bold">Скасувати</button>
-          <button onClick={saveWorkout} className="bg-blue-600 text-white px-4 py-2 rounded-lg font-bold flex gap-2"><Save size={20} /> Зберегти</button>
+          <h2 className="text-xl font-bold">Редактор шаблону</h2>
+          <button type="button" onClick={() => setEditingId(null)} className="text-gray-400">
+            <X size={24} />
+          </button>
         </div>
-        <input value={name} onChange={e => setName(e.target.value)} placeholder="Назва тренування" className="w-full p-3 border rounded-lg mb-3 font-bold text-lg bg-white" />
+
+        <input
+          value={name}
+          onChange={e => setName(e.target.value)}
+          placeholder="Назва тренування..."
+          className="w-full p-3 border rounded-lg font-bold mb-3 bg-white"
+        />
         <MuscleGroupField value={muscle} onChange={setMuscle} />
+
         <div className="space-y-3 mb-4">
-          {items.map((item, idx) => (
-            <div key={idx} className="bg-white p-3 rounded-lg border">
-              <div className="flex justify-between items-center mb-2">
-                <span className="font-bold text-blue-800 text-sm">{exercises?.find(e => e.id === item.exerciseId)?.name || 'Вправа'}</span>
-                <div className="flex gap-1">
-                  <button onClick={() => moveItem(idx, -1)} disabled={idx === 0} className="p-1 bg-gray-100 rounded disabled:opacity-20"><ChevronUp size={16} /></button>
-                  <button onClick={() => moveItem(idx, 1)} disabled={idx === items.length - 1} className="p-1 bg-gray-100 rounded disabled:opacity-20"><ChevronDown size={16} /></button>
-                  <button onClick={() => setItems(items.filter((_, i) => i !== idx))} className="text-red-500 bg-red-50 p-1 rounded ml-1"><Trash2 size={16} /></button>
-                </div>
+          {items.map((it, idx) => (
+            <div key={idx} className="bg-white p-3 rounded-lg border shadow-sm relative">
+              <div className="flex justify-between items-center mb-2 pr-20">
+                <span className="font-bold text-sm text-blue-900">
+                  {idx + 1}. {exercises?.find(e => e.id === it.exerciseId)?.name || 'Видалена'}
+                </span>
+              </div>
+              <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => moveUp(idx)}
+                  disabled={idx === 0}
+                  className="p-1 text-gray-400 disabled:opacity-30"
+                >
+                  <ChevronUp size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => moveDown(idx)}
+                  disabled={idx === items.length - 1}
+                  className="p-1 text-gray-400 disabled:opacity-30"
+                >
+                  <ChevronDown size={18} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setItems(items.filter((_, i) => i !== idx))}
+                  className="p-1 text-red-400"
+                >
+                  <Trash2 size={18} />
+                </button>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <input type="text" placeholder="Вага" value={item.weight} onChange={e => updateItem(idx, 'weight', e.target.value)} className="p-2 border rounded text-xs bg-gray-50" />
-                <input type="text" placeholder="Еспандер" value={item.band} onChange={e => updateItem(idx, 'band', e.target.value)} className="p-2 border rounded text-xs bg-gray-50" />
-                <input type="text" inputMode="text" placeholder="5x8" value={item.reps} onChange={e => updateItem(idx, 'reps', e.target.value)} className="p-2 border rounded text-xs bg-gray-50" />
+                <input
+                  value={it.weight}
+                  onChange={e => updateItem(idx, 'weight', e.target.value)}
+                  placeholder="Вага"
+                  className="p-2 border rounded bg-gray-50 text-sm text-center"
+                />
+                <input
+                  value={it.band}
+                  onChange={e => updateItem(idx, 'band', e.target.value)}
+                  placeholder="Еспандер"
+                  className="p-2 border rounded bg-gray-50 text-sm text-center"
+                />
+                <input
+                  value={it.reps}
+                  onChange={e => updateItem(idx, 'reps', e.target.value)}
+                  placeholder="Повтори"
+                  className="p-2 border rounded bg-gray-50 text-sm text-center"
+                />
               </div>
             </div>
           ))}
         </div>
-        <button onClick={() => setShowAddEx(true)} className="w-full bg-blue-50 text-blue-600 py-3 rounded-lg font-bold border border-dashed border-blue-300 flex justify-center items-center gap-2"><Plus size={20} /> Додати вправу</button>
-        {showAddEx && <ExercisePickerModal exercises={exercises} onClose={() => setShowAddEx(false)} onSelect={ex => { setItems([...items, { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }]); setShowAddEx(false); }} />}
+
+        <button
+          type="button"
+          onClick={() => setShowAddEx(true)}
+          className="w-full py-3 bg-blue-50 text-blue-600 rounded-lg font-bold mb-6 border border-dashed border-blue-300"
+        >
+          + Додати вправу
+        </button>
+        <button
+          type="button"
+          onClick={saveWorkout}
+          className="w-full py-3.5 bg-green-600 text-white rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg"
+        >
+          <Save size={20} /> Зберегти
+        </button>
+
+        {showAddEx && (
+          <ExercisePickerModal
+            exercises={exercises || []}
+            onSelect={ex => {
+              setItems([...items, { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }]);
+              setShowAddEx(false);
+            }}
+            onClose={() => setShowAddEx(false)}
+          />
+        )}
       </div>
     );
   }
@@ -1367,32 +2432,60 @@ function Workouts() {
       <div className="flex justify-between items-center mb-5">
         <h2 className="text-2xl font-bold">Шаблони тренувань</h2>
         <div className="flex gap-2">
-          <button onClick={() => setGroupsModalOpen(true)} className="bg-gray-100 text-gray-700 px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1 border border-gray-200">
+          <button
+            type="button"
+            onClick={() => setGroupsModalOpen(true)}
+            className="bg-gray-100 text-gray-700 px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1 border border-gray-200"
+          >
             <Tag size={15} /> Групи
           </button>
-          <button onClick={() => startEdit(null)} className="bg-blue-600 text-white p-2 rounded-lg"><Plus /></button>
+          <button
+            type="button"
+            onClick={() => startEdit(null)}
+            className="bg-blue-600 text-white p-2 rounded-lg"
+          >
+            <Plus />
+          </button>
         </div>
       </div>
       <div className="space-y-3">
-        {workouts?.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA')).map(w => (
-          <div key={w.id} className="bg-white p-4 rounded-xl shadow-sm border">
-            <div className="flex justify-between items-start mb-2">
-              <div><div className="text-[10px] font-bold text-gray-400 uppercase">{w.muscle || 'Загальна'}</div><h3 className="font-bold text-lg text-blue-800">{w.name}</h3></div>
-              <div className="flex gap-3">
-                <button onClick={() => startEdit(w)} className="text-gray-400 p-1"><Edit2 size={18} /></button>
-                <button onClick={() => { if (window.confirm(`Видалити шаблон «${w.name}»?`)) db.workouts.delete(w.id); }} className="text-red-400 bg-red-50 p-1 rounded"><Trash2 size={18} /></button>
+        {workouts
+          ?.slice()
+          .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'))
+          .map(w => (
+            <div key={w.id} className="bg-white p-4 rounded-xl shadow-sm border">
+              <div className="flex justify-between items-start mb-2">
+                <div>
+                  <div className="text-[10px] font-bold text-gray-400 uppercase">{w.muscle || 'Загальна'}</div>
+                  <h3 className="font-bold text-lg text-blue-800">{w.name}</h3>
+                </div>
+                <div className="flex gap-3">
+                  <button type="button" onClick={() => startEdit(w)} className="text-gray-400 p-1">
+                    <Edit2 size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (window.confirm(`Видалити шаблон «${w.name}»?`)) db.workouts.delete(w.id);
+                    }}
+                    className="text-red-400 bg-red-50 p-1 rounded"
+                  >
+                    <Trash2 size={18} />
+                  </button>
+                </div>
+              </div>
+              <div className="text-sm text-gray-600 space-y-1">
+                {w.items?.map((it, i) => (
+                  <div key={i} className="flex justify-between border-b border-gray-50 pb-1">
+                    <span>{exercises?.find(e => e.id === it.exerciseId)?.name || 'Видалена'}</span>
+                    <span className="text-xs text-gray-400 font-mono">
+                      [{it.weight || '-'} | {it.reps || '-'}]
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
-            <div className="text-sm text-gray-600 space-y-1">
-              {w.items?.map((it, i) => (
-                <div key={i} className="flex justify-between border-b border-gray-50 pb-1">
-                  <span>{exercises?.find(e => e.id === it.exerciseId)?.name || 'Видалена'}</span>
-                  <span className="text-xs text-gray-400 font-mono">[{it.weight || '-'} | {it.reps || '-'}]</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ))}
+          ))}
       </div>
       {groupsModalOpen && <MuscleGroupsManagerModal onClose={() => setGroupsModalOpen(false)} />}
     </div>
@@ -1415,48 +2508,87 @@ function Exercises() {
   const [groupsModalOpen, setGroupsModalOpen] = useState(false);
 
   const openForm = (ex?: Exercise) => {
-    if (ex) { setEditId(ex.id); setFormName(ex.name); setFormMuscle(ex.muscle || 'Загальна'); }
-    else { setEditId(null); setFormName(''); setFormMuscle(selectedMuscleFilter !== 'Усі' ? selectedMuscleFilter : (muscleGroups[0] || 'Загальна')); }
+    if (ex) {
+      setEditId(ex.id);
+      setFormName(ex.name);
+      setFormMuscle(ex.muscle || 'Загальна');
+    } else {
+      setEditId(null);
+      setFormName('');
+      setFormMuscle(
+        selectedMuscleFilter !== 'Усі' ? selectedMuscleFilter : muscleGroups[0] || 'Загальна'
+      );
+    }
     setModalOpen(true);
   };
+
   const saveEx = async () => {
     if (!formName.trim()) return;
-    if (editId) await db.exercises.update(editId, { name: formName, muscle: formMuscle });
-    else await db.exercises.add({ id: generateId(), name: formName, category: 'Користувацькі', muscle: formMuscle });
+    if (editId) await db.exercises.update(editId, { name: formName.trim(), muscle: formMuscle });
+    else
+      await db.exercises.add({
+        id: generateId(),
+        name: formName.trim(),
+        category: 'Користувацькі',
+        muscle: formMuscle
+      });
     setModalOpen(false);
   };
 
   const filtered = (exercises || [])
     .filter(ex => {
-      const matchesFilter = selectedMuscleFilter === 'Усі' || (ex.muscle || 'Загальна') === selectedMuscleFilter;
-      const matchesSearch = (ex.name || '').toLowerCase().includes(search.toLowerCase()) || (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase()));
+      const matchesFilter =
+        selectedMuscleFilter === 'Усі' || (ex.muscle || 'Загальна') === selectedMuscleFilter;
+      const matchesSearch =
+        (ex.name || '').toLowerCase().includes(search.toLowerCase()) ||
+        (ex.muscle && ex.muscle.toLowerCase().includes(search.toLowerCase()));
       return matchesFilter && matchesSearch;
     })
     .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'));
 
   return (
     <div className="p-4 pb-24">
-      <div className="flex justify-between items-center mb-3">
+      <div className="flex justify-between items-center mb-4">
         <h2 className="text-2xl font-bold">Довідник вправ</h2>
         <div className="flex gap-2">
-          <button onClick={() => setGroupsModalOpen(true)} className="bg-blue-50 text-blue-700 px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1 border border-blue-200">
-            <Tag size={15} /> Групи м'язів
+          <button
+            type="button"
+            onClick={() => setGroupsModalOpen(true)}
+            className="bg-gray-100 text-gray-700 px-3 py-2 rounded-lg font-bold text-xs flex items-center gap-1 border border-gray-200"
+          >
+            <Tag size={15} /> Групи
           </button>
-          <button onClick={() => openForm()} className="bg-blue-600 text-white p-2 rounded-lg"><Plus /></button>
+          <button
+            type="button"
+            onClick={() => openForm()}
+            className="bg-blue-600 text-white p-2 rounded-lg"
+          >
+            <Plus />
+          </button>
         </div>
       </div>
 
       <div className="relative mb-3">
-        <Search className="absolute left-3 top-3 text-gray-400" size={18} />
-        <input className="w-full p-2 pl-10 border rounded-lg bg-gray-50" placeholder="Пошук за назвою або групою..." value={search} onChange={e => setSearch(e.target.value)} />
+        <Search className="absolute left-3 top-3.5 text-gray-400" size={18} />
+        <input
+          value={search}
+          onChange={e => setSearch(e.target.value)}
+          placeholder="Пошук вправи..."
+          className="w-full p-3 pl-10 border rounded-xl bg-white shadow-sm"
+        />
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto pb-2 mb-3">
         {['Усі', ...muscleGroups].map(m => (
           <button
             key={m}
+            type="button"
             onClick={() => setSelectedMuscleFilter(m)}
-            className={`px-3 py-1.5 rounded-full text-xs font-bold shrink-0 border ${selectedMuscleFilter === m ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-600 border-gray-200'}`}
+            className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap border transition-colors ${
+              selectedMuscleFilter === m
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-white text-gray-600 border-gray-200'
+            }`}
           >
             {m}
           </button>
@@ -1465,38 +2597,63 @@ function Exercises() {
 
       <div className="space-y-2">
         {filtered.map(ex => (
-          <div key={ex.id} className="bg-white p-3 rounded-lg shadow-sm border-l-4 border-blue-500 flex justify-between items-center">
-            <div>
-              <div className="font-medium text-gray-800">{ex.name}</div>
-              <button onClick={() => openForm(ex)} className="mt-1 inline-flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded uppercase">
-                {ex.muscle || 'Загальна'} <Edit2 size={10} />
-              </button>
+          <div key={ex.id} className="bg-white p-3.5 rounded-xl border flex justify-between items-center shadow-sm">
+            <div className="pr-2">
+              <div className="font-bold text-gray-800">{ex.name}</div>
+              <div className="text-xs font-medium text-blue-600 mt-0.5">{ex.muscle || 'Загальна'}</div>
             </div>
-            <div className="flex gap-2">
-              <button onClick={() => openForm(ex)} className="text-gray-400 p-1"><Edit2 size={16} /></button>
-              <button onClick={() => { if (window.confirm(`Видалити вправу «${ex.name}»?`)) db.exercises.delete(ex.id); }} className="text-red-400 p-1 bg-red-50 rounded"><Trash2 size={16} /></button>
+            <div className="flex gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => openForm(ex)}
+                className="text-gray-400 p-2 bg-gray-50 rounded-lg"
+              >
+                <Edit2 size={18} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (window.confirm(`Видалити вправу «${ex.name}»?`)) db.exercises.delete(ex.id);
+                }}
+                className="text-red-400 bg-red-50 p-2 rounded-lg"
+              >
+                <Trash2 size={18} />
+              </button>
             </div>
           </div>
         ))}
+        {filtered.length === 0 && (
+          <div className="text-center text-gray-400 text-sm py-8">Вправ за цим фільтром не знайдено</div>
+        )}
       </div>
 
       {modalOpen && (
-        <div className="fixed inset-0 bg-black/50 flex items-end sm:items-center justify-center z-[110] p-2 pb-20">
-          <div className="bg-white w-full max-w-md rounded-2xl p-5 shadow-xl max-h-[85vh] overflow-y-auto">
-            <div className="flex justify-between items-center mb-4 border-b pb-2">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-[105]">
+          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-xl">
+            <div className="flex justify-between items-center mb-4">
               <h3 className="font-bold text-lg">{editId ? 'Редагувати вправу' : 'Нова вправа'}</h3>
-              <button onClick={() => setModalOpen(false)} className="text-gray-400 bg-gray-100 rounded-full p-1"><X size={20} /></button>
+              <button type="button" onClick={() => setModalOpen(false)} className="text-gray-400">
+                <X size={20} />
+              </button>
             </div>
-            <input value={formName} onChange={e => setFormName(e.target.value)} placeholder="Назва вправи" className="w-full p-3 border rounded-lg mb-4 font-medium bg-gray-50" />
+            <input
+              value={formName}
+              onChange={e => setFormName(e.target.value)}
+              placeholder="Назва вправи..."
+              className="w-full p-3 border rounded-lg mb-4 bg-gray-50 font-medium"
+              autoFocus
+            />
             <MuscleGroupField value={formMuscle} onChange={setFormMuscle} />
-            <div className="flex gap-3 pt-2">
-              <button onClick={() => setModalOpen(false)} className="flex-1 bg-gray-100 py-3 rounded-lg font-bold">Скасувати</button>
-              <button onClick={saveEx} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold">Зберегти</button>
-            </div>
+            <button
+              type="button"
+              onClick={saveEx}
+              className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold shadow-md"
+            >
+              Зберегти
+            </button>
           </div>
         </div>
       )}
-
       {groupsModalOpen && <MuscleGroupsManagerModal onClose={() => setGroupsModalOpen(false)} />}
     </div>
   );
@@ -1505,14 +2662,39 @@ function Exercises() {
 // ==========================================
 // 7. ЕКРАН ТАЙМЕРІВ
 // ==========================================
-function NumberControl({ label, value, setValue }: { label: string; value: number | ''; setValue: (v: any) => void }) {
+function NumberControl({
+  label,
+  value,
+  setValue
+}: {
+  label: string;
+  value: number | '';
+  setValue: (v: any) => void;
+}) {
   return (
     <div className="flex items-center justify-between w-full py-2 border-b border-gray-100 last:border-0">
       <div className="text-sm text-gray-500 font-bold uppercase">{label}</div>
       <div className="flex items-center gap-2">
-        <button onClick={() => setValue((v: any) => Math.max(1, (Number(v) || 1) - 1))} className="w-11 h-11 flex items-center justify-center bg-gray-100 rounded-xl text-2xl font-bold text-gray-600">-</button>
-        <input type="number" value={value} onChange={e => setValue(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))} className="w-14 text-center font-bold text-xl bg-transparent outline-none" />
-        <button onClick={() => setValue((v: any) => (Number(v) || 0) + 1)} className="w-11 h-11 flex items-center justify-center bg-gray-100 rounded-xl text-2xl font-bold text-gray-600">+</button>
+        <button
+          type="button"
+          onClick={() => setValue((v: any) => Math.max(1, (Number(v) || 1) - 1))}
+          className="w-11 h-11 flex items-center justify-center bg-gray-100 rounded-xl text-2xl font-bold text-gray-600"
+        >
+          -
+        </button>
+        <input
+          type="number"
+          value={value}
+          onChange={e => setValue(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))}
+          className="w-14 text-center font-bold text-xl bg-transparent outline-none"
+        />
+        <button
+          type="button"
+          onClick={() => setValue((v: any) => (Number(v) || 0) + 1)}
+          className="w-11 h-11 flex items-center justify-center bg-gray-100 rounded-xl text-2xl font-bold text-gray-600"
+        >
+          +
+        </button>
       </div>
     </div>
   );
@@ -1521,127 +2703,358 @@ function NumberControl({ label, value, setValue }: { label: string; value: numbe
 function Timers() {
   const t = useTimer();
   const exercises = useLiveQuery(() => db.exercises.toArray());
+
   return (
     <div className="p-4 pb-24">
       {t.savedWorkoutData && (
         <div className="bg-blue-100 border border-blue-300 p-3 rounded-lg mb-4 flex justify-between items-center">
           <span className="font-bold text-blue-800 text-sm">Виконується: {t.activeName}</span>
-          <button onClick={t.clearActiveWorkout} className="text-blue-500 bg-white rounded-full p-1"><X size={16} /></button>
+          <button
+            type="button"
+            onClick={t.clearActiveWorkout}
+            className="text-blue-500 bg-white rounded-full p-1"
+          >
+            <X size={16} />
+          </button>
         </div>
       )}
+
       <div className="flex bg-gray-200 rounded-lg p-1 mb-4">
-        <button className={`flex-1 py-2 font-bold rounded-md ${t.mode === 'TABATA' ? 'bg-white shadow' : 'text-gray-500'}`} onClick={() => t.setMode('TABATA')}>Табата</button>
-        <button className={`flex-1 py-2 font-bold rounded-md ${t.mode === 'FREE' ? 'bg-white shadow' : 'text-gray-500'}`} onClick={() => t.setMode('FREE')}>Фактичний час</button>
+        <button
+          type="button"
+          className={`flex-1 py-2 font-bold rounded-md ${t.mode === 'TABATA' ? 'bg-white shadow' : 'text-gray-500'}`}
+          onClick={() => t.setMode('TABATA')}
+        >
+          Табата
+        </button>
+        <button
+          type="button"
+          className={`flex-1 py-2 font-bold rounded-md ${t.mode === 'FREE' ? 'bg-white shadow' : 'text-gray-500'}`}
+          onClick={() => t.setMode('FREE')}
+        >
+          Фактичний час
+        </button>
       </div>
 
       {t.mode === 'TABATA' ? (
-        <div className="flex flex-col items-center">
-          {!t.isRunning && t.phase === 'IDLE' && (
-            <div className="w-full bg-white p-4 rounded-xl shadow-sm mb-5">
-              <NumberControl label="Робота (сек)" value={t.workTime} setValue={t.setWorkTime} />
-              <NumberControl label="Відпочинок (сек)" value={t.restTime} setValue={t.setRestTime} />
+        <div
+          className={`p-6 rounded-2xl flex flex-col items-center transition-colors shadow-sm border ${
+            t.phase === 'PREP'
+              ? 'bg-amber-400 text-black'
+              : t.phase === 'WORK'
+              ? 'bg-red-500 text-white'
+              : t.phase === 'REST'
+              ? 'bg-green-500 text-white'
+              : 'bg-white'
+          }`}
+        >
+          <div className="text-lg font-bold tracking-widest uppercase mb-1">
+            {t.phase === 'IDLE'
+              ? 'Готовність'
+              : t.phase === 'PREP'
+              ? 'ПІДГОТОВКА'
+              : t.phase === 'WORK'
+              ? 'РОБОТА'
+              : 'ВІДПОЧИНОК'}
+          </div>
+          {t.phase !== 'IDLE' && (
+            <div className="text-sm font-medium opacity-80 mb-2">
+              Раунд {t.currentRound} / {t.rounds || 8}
+            </div>
+          )}
+          <div className="text-7xl font-black font-mono my-4">{t.timeLeft}</div>
+
+          {t.phase === 'IDLE' && (
+            <div className="w-full bg-gray-50/70 rounded-xl p-3 border mb-6">
+              <NumberControl label="Робота (с)" value={t.workTime} setValue={t.setWorkTime} />
+              <NumberControl label="Відпочинок (с)" value={t.restTime} setValue={t.setRestTime} />
               <NumberControl label="Цикли" value={t.rounds} setValue={t.setRounds} />
             </div>
           )}
-          <div className={`w-60 h-60 rounded-full flex flex-col items-center justify-center text-white shadow-lg ${t.phase === 'WORK' ? 'bg-red-500' : t.phase === 'REST' ? 'bg-green-500' : t.phase === 'PREP' ? 'bg-yellow-500' : 'bg-gray-800'}`}>
-            <span className="text-xl font-bold">{t.phase === 'WORK' ? 'РОБОТА' : t.phase === 'REST' ? 'ВІДПОЧИНОК' : t.phase === 'PREP' ? 'ПРИГОТУВАТИСЬ' : 'ГОТОВИЙ'}</span>
-            <span className="text-6xl font-mono mt-2">{formatDuration(t.timeLeft)}</span>
-            {t.phase !== 'IDLE' && <span className="text-base mt-2">Цикл {t.currentRound}/{t.rounds}</span>}
+
+          <div className="flex gap-4 w-full">
+            <button
+              type="button"
+              onClick={t.toggleTabata}
+              className="flex-1 bg-black/80 text-white py-4 rounded-xl font-bold text-lg active:scale-95 transition-transform"
+            >
+              {t.isRunning ? 'Пауза' : 'Старт'}
+            </button>
+            {t.phase !== 'IDLE' && (
+              <button
+                type="button"
+                onClick={t.resetTabata}
+                className="px-6 bg-black/40 text-white py-4 rounded-xl font-bold active:scale-95 transition-transform"
+              >
+                Скинути
+              </button>
+            )}
           </div>
-          <button onClick={t.toggleTabata} className="mt-8 bg-blue-600 text-white py-4 rounded-xl text-xl font-bold w-full shadow-lg">{t.isRunning ? 'ПАУЗА' : t.phase === 'IDLE' ? 'СТАРТ' : 'ПРОДОВЖИТИ'}</button>
-          {t.phase !== 'IDLE' && !t.isRunning && <button onClick={t.resetTabata} className="mt-3 text-red-600 py-3 rounded-xl font-bold w-full">Скинути</button>}
         </div>
       ) : (
-        <div className="flex flex-col items-center w-full">
-          <div className="text-5xl font-mono mt-1 mb-1">{formatDuration(t.freeTime)}</div>
-          <div className="text-sm font-bold mb-3 text-blue-600 uppercase">{t.freePhase}</div>
-          <div className="w-full flex justify-between bg-white p-3 rounded-xl shadow-sm mb-3 border">
-            <div className="text-center w-1/3"><div className="text-[10px] text-gray-400 font-bold uppercase">Розминка</div><div className="font-mono text-base">{formatDuration(t.phaseTimes.warmup)}</div></div>
-            <div className="text-center w-1/3 border-x"><div className="text-[10px] text-gray-400 font-bold uppercase">Основна</div><div className="font-mono text-base">{formatDuration(t.phaseTimes.main)}</div></div>
-            <div className="text-center w-1/3"><div className="text-[10px] text-gray-400 font-bold uppercase">Заминка</div><div className="font-mono text-base">{formatDuration(t.phaseTimes.cooldown)}</div></div>
-          </div>
-          <div className="grid grid-cols-3 gap-2 w-full mb-4">
-            <button onClick={() => t.startFreePhase('Розминка')} className={`py-3 rounded-xl font-bold text-xs ${t.freePhase === 'Розминка' ? 'bg-yellow-400 text-black' : 'bg-gray-100 text-gray-700'}`}>Розминка</button>
-            <button onClick={() => t.startFreePhase('Основна')} className={`py-3 rounded-xl font-bold text-xs ${t.freePhase === 'Основна' ? 'bg-red-500 text-white' : 'bg-gray-100 text-gray-700'}`}>Основна</button>
-            <button onClick={() => t.startFreePhase('Заминка')} className={`py-3 rounded-xl font-bold text-xs ${t.freePhase === 'Заминка' ? 'bg-green-500 text-white' : 'bg-gray-100 text-gray-700'}`}>Заминка</button>
+        <div className="flex flex-col items-center">
+          <div className="bg-white p-5 rounded-2xl w-full flex flex-col items-center shadow-sm border mb-4">
+            <div className="text-gray-400 font-bold uppercase text-xs mb-1">
+              Загальний час ({t.freePhase})
+            </div>
+            <div className="text-5xl font-black font-mono text-gray-800 my-1">
+              {formatDuration(t.freeTime)}
+            </div>
+            <div className="flex gap-3 text-[11px] font-mono text-gray-500 mt-1 bg-gray-50 px-3 py-1 rounded-full border">
+              <span>Р: {formatDuration(t.phaseTimes.warmup)}</span>
+              <span>О: {formatDuration(t.phaseTimes.main)}</span>
+              <span>З: {formatDuration(t.phaseTimes.cooldown)}</span>
+            </div>
           </div>
 
-          <div className={`w-full rounded-2xl border-2 mb-4 p-4 shadow-md transition-colors ${t.isFreeResting ? (t.freeRestTimeLeft <= 5 ? 'bg-red-600 border-red-700 text-white' : 'bg-orange-500 border-orange-600 text-white') : 'bg-white border-gray-200 text-gray-900'}`}>
-            <div className={`text-xs font-bold uppercase text-center mb-2 ${t.isFreeResting ? 'text-white/90' : 'text-gray-400'}`}>
-              {t.isFreeResting ? 'Відпочинок між підходами' : 'Таймер відпочинку'}
-            </div>
+          <div
+            className={`p-4 rounded-2xl w-full shadow-sm border mb-4 transition-colors ${
+              t.isFreeResting
+                ? t.freeRestTimeLeft <= 5
+                  ? 'bg-red-600 text-white border-red-700'
+                  : 'bg-orange-500 text-white border-orange-600'
+                : 'bg-orange-50/70 border-orange-200'
+            }`}
+          >
             {t.isFreeResting ? (
-              <div className="flex flex-col items-center">
-                <div className="text-7xl font-mono font-black tracking-tight my-1 leading-none">{formatDuration(t.freeRestTimeLeft)}</div>
-                <button onClick={t.toggleFreeRest} className="mt-3 w-full py-3.5 rounded-xl bg-white text-gray-900 font-black text-base shadow">СТОП</button>
+              <div className="flex flex-col items-center py-2">
+                <div className="text-xs font-bold uppercase tracking-wider opacity-90">Відпочинок</div>
+                <div className="text-7xl font-black font-mono my-2 tracking-tight">
+                  {t.freeRestTimeLeft}
+                </div>
+                <button
+                  type="button"
+                  onClick={t.toggleFreeRest}
+                  className="mt-1 px-8 py-2.5 bg-black/30 rounded-xl font-bold text-sm active:scale-95"
+                >
+                  Стоп
+                </button>
               </div>
             ) : (
-              <div>
-                <div className="flex items-center justify-center gap-4 mb-3">
-                  <button onClick={() => t.setFreeRestTime((v: any) => Math.max(5, (Number(v) || 60) - 5))} className="w-14 h-14 rounded-2xl bg-gray-100 text-gray-700 text-3xl font-bold flex items-center justify-center">−</button>
-                  <div className="text-4xl font-mono font-black w-28 text-center">{formatDuration(Number(t.freeRestTime) || 60)}</div>
-                  <button onClick={() => t.setFreeRestTime((v: any) => (Number(v) || 60) + 5)} className="w-14 h-14 rounded-2xl bg-gray-100 text-gray-700 text-3xl font-bold flex items-center justify-center">+</button>
+              <div className="flex flex-col items-center gap-3">
+                <div className="text-xs font-bold text-orange-800 uppercase">
+                  Таймер відпочинку (сек)
                 </div>
-                <button onClick={t.toggleFreeRest} className="w-full py-3.5 rounded-xl bg-blue-600 text-white font-bold text-base shadow-sm">СТАРТ ВІДПОЧИНКУ</button>
+                <div className="flex items-center justify-center gap-3 w-full">
+                  <button
+                    type="button"
+                    onClick={() => t.setFreeRestTime((v: any) => Math.max(5, (Number(v) || 60) - 5))}
+                    className="w-12 h-12 bg-white border border-orange-200 rounded-xl font-bold text-2xl text-orange-800 active:bg-orange-100"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="number"
+                    value={t.freeRestTime}
+                    onChange={e =>
+                      t.setFreeRestTime(e.target.value === '' ? '' : Math.max(1, Number(e.target.value)))
+                    }
+                    className="w-24 text-center font-black font-mono text-4xl bg-white border border-orange-200 rounded-xl py-2 text-orange-950 outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => t.setFreeRestTime((v: any) => (Number(v) || 0) + 5)}
+                    className="w-12 h-12 bg-white border border-orange-200 rounded-xl font-bold text-2xl text-orange-800 active:bg-orange-100"
+                  >
+                    +
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={t.toggleFreeRest}
+                  className="w-full py-3.5 rounded-xl font-bold text-base bg-orange-500 text-white shadow-sm active:scale-95 transition-transform"
+                >
+                  Старт відпочинку
+                </button>
               </div>
             )}
           </div>
 
-          {t.savedWorkoutData && t.finishItems.length > 0 && (
-            <div className="w-full bg-white p-3 rounded-xl border mb-4 space-y-1.5">
-              <div className="text-[10px] font-bold text-gray-400 uppercase">План вправ</div>
-              {t.finishItems.map((it: WorkoutItem, idx: number) => (
-                <div key={idx} className="flex justify-between text-xs border-b border-gray-100 pb-1 last:border-0">
-                  <span className="font-bold text-gray-800 pr-2">{exercises?.find(e => e.id === it.exerciseId)?.name || 'Вправа'}</span>
-                  <span className="font-mono text-gray-500 shrink-0">{[it.weight, it.band, it.reps].filter(Boolean).join(' | ') || '-'}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <button onClick={t.initiateStopFreeWorkout} className="w-full bg-gray-800 text-white py-4 rounded-xl font-bold shadow-lg">{t.savedWorkoutData ? 'Завершити тренування' : 'Скинути таймер'}</button>
+          <div className="grid grid-cols-1 gap-2.5 w-full">
+            <button
+              type="button"
+              onClick={() => t.startFreePhase('Розминка')}
+              className={`py-3.5 rounded-xl font-bold shadow-sm transition-colors ${
+                t.freePhase === 'Розминка'
+                  ? 'bg-yellow-400 text-black ring-2 ring-yellow-500 ring-offset-2'
+                  : 'bg-white border text-gray-700'
+              }`}
+            >
+              Розминка
+            </button>
+            <button
+              type="button"
+              onClick={() => t.startFreePhase('Основна')}
+              className={`py-3.5 rounded-xl font-bold shadow-sm transition-colors ${
+                t.freePhase === 'Основна'
+                  ? 'bg-red-500 text-white ring-2 ring-red-500 ring-offset-2'
+                  : 'bg-white border text-gray-700'
+              }`}
+            >
+              Основна частина
+            </button>
+            <button
+              type="button"
+              onClick={() => t.startFreePhase('Заминка')}
+              className={`py-3.5 rounded-xl font-bold shadow-sm transition-colors ${
+                t.freePhase === 'Заминка'
+                  ? 'bg-green-500 text-white ring-2 ring-green-500 ring-offset-2'
+                  : 'bg-white border text-gray-700'
+              }`}
+            >
+              Заминка
+            </button>
+            <button
+              type="button"
+              onClick={t.initiateStopFreeWorkout}
+              className="bg-gray-800 text-white py-4 rounded-xl font-bold mt-2 shadow-lg"
+            >
+              {t.savedWorkoutData ? 'Завершити тренування' : 'Зупинити і скинути'}
+            </button>
+          </div>
         </div>
       )}
 
-      {t.showTimeEdit && t.savedWorkoutData && (
-        <div className="fixed inset-0 bg-black/60 flex items-end justify-center z-[110] p-2 pb-16">
-          <div className="bg-white w-full max-w-md rounded-2xl p-4 shadow-2xl max-h-[88vh] flex flex-col">
-            <h3 className="font-bold text-xl mb-3 text-center">Підсумки тренування</h3>
-            <div className="flex-1 overflow-y-auto space-y-3 mb-3">
-              {(['wm', 'mm', 'cm'] as const).map((k, idx) => {
-                const labels = ['Розминка', 'Основна', 'Заминка'], sk = (['ws', 'ms', 'cs'] as const)[idx];
-                return (
-                  <div key={k} className="flex items-center justify-between bg-gray-50 p-2.5 rounded-lg border text-sm">
-                    <span className="font-bold">{labels[idx]}</span>
+      {t.showTimeEdit && (
+        <div className="fixed inset-0 bg-black/60 flex items-end sm:items-center justify-center p-2 z-[115] pb-16 sm:pb-2">
+          <div className="bg-white rounded-2xl p-4 w-full max-w-md shadow-2xl max-h-[85vh] flex flex-col">
+            <h3 className="font-bold text-lg mb-3 text-center shrink-0">Підсумок тренування</h3>
+
+            <div className="overflow-y-auto flex-1 space-y-3 pr-1">
+              <div className="space-y-2 bg-gray-50 p-3 rounded-xl border">
+                <div className="text-[10px] font-bold text-gray-400 uppercase">Час етапів (хв : сек)</div>
+                {[
+                  { label: 'Розминка', mKey: 'wm', sKey: 'ws' },
+                  { label: 'Основна', mKey: 'mm', sKey: 'ms' },
+                  { label: 'Заминка', mKey: 'cm', sKey: 'cs' }
+                ].map((row: any) => (
+                  <div key={row.label} className="flex justify-between items-center">
+                    <span className="font-bold text-xs text-gray-700">{row.label}:</span>
                     <div className="flex items-center gap-1">
-                      <input type="number" min="0" value={t.editTimes[k]} onChange={e => t.setEditTimes({ ...t.editTimes, [k]: Number(e.target.value) })} className="w-11 text-center p-1 border rounded bg-white font-mono" /> хв
-                      <input type="number" min="0" max="59" value={t.editTimes[sk]} onChange={e => t.setEditTimes({ ...t.editTimes, [sk]: Number(e.target.value) })} className="w-11 text-center p-1 border rounded bg-white font-mono ml-1" /> с
+                      <input
+                        type="number"
+                        value={t.editTimes[row.mKey]}
+                        onChange={e =>
+                          t.setEditTimes({ ...t.editTimes, [row.mKey]: Math.max(0, Number(e.target.value)) })
+                        }
+                        className="w-12 p-1.5 border rounded bg-white text-center font-mono font-bold text-sm"
+                      />
+                      <span>:</span>
+                      <input
+                        type="number"
+                        value={t.editTimes[row.sKey]}
+                        onChange={e =>
+                          t.setEditTimes({
+                            ...t.editTimes,
+                            [row.sKey]: Math.min(59, Math.max(0, Number(e.target.value)))
+                          })
+                        }
+                        className="w-12 p-1.5 border rounded bg-white text-center font-mono font-bold text-sm"
+                      />
                     </div>
                   </div>
-                );
-              })}
-              {t.finishItems.map((it: WorkoutItem, idx: number) => (
-                <div key={idx} className="p-2.5 bg-gray-50 border rounded-lg">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="font-bold text-xs text-blue-800">{exercises?.find(e => e.id === it.exerciseId)?.name || 'Вправа'}</span>
-                    <button onClick={() => t.setFinishItems(t.finishItems.filter((_: any, i: number) => i !== idx))} className="text-red-400"><Trash2 size={14} /></button>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <input type="text" placeholder="Вага" value={it.weight} onChange={e => t.updateFinishItem(idx, 'weight', e.target.value)} className="p-1.5 border rounded text-xs bg-white" />
-                    <input type="text" placeholder="Еспандер" value={it.band} onChange={e => t.updateFinishItem(idx, 'band', e.target.value)} className="p-1.5 border rounded text-xs bg-white" />
-                    <input type="text" inputMode="text" placeholder="5x8" value={it.reps} onChange={e => t.updateFinishItem(idx, 'reps', e.target.value)} className="p-1.5 border rounded text-xs bg-white" />
-                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex justify-between items-center">
+                  <span className="text-xs font-bold text-gray-500 uppercase">
+                    Виконані вправи ({t.finishItems.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => t.setShowFinishAddEx(true)}
+                    className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded flex items-center gap-1"
+                  >
+                    <Plus size={14} /> Додати вправу
+                  </button>
                 </div>
-              ))}
-              <button onClick={() => t.setShowFinishAddEx(true)} className="w-full py-2 bg-blue-50 text-blue-600 rounded-lg font-bold text-xs border border-dashed border-blue-300">+ Додати вправу</button>
-              <textarea value={t.workoutNote} onChange={e => t.setWorkoutNote(e.target.value)} placeholder="Примітка до тренування..." className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm min-h-[70px]" />
+
+                {t.finishItems.map((it: WorkoutItem, idx: number) => {
+                  const exName =
+                    exercises?.find(e => e.id === it.exerciseId)?.name ||
+                    it.exNameSnapshot ||
+                    'Видалена';
+                  return (
+                    <div key={idx} className="bg-gray-50 p-2.5 rounded-lg border space-y-1.5">
+                      <div className="flex justify-between items-center">
+                        <span className="font-bold text-xs text-blue-900">
+                          {idx + 1}. {exName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            t.setFinishItems(t.finishItems.filter((_: any, i: number) => i !== idx))
+                          }
+                          className="text-red-400 p-1"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <input
+                          value={it.weight}
+                          onChange={e => t.updateFinishItem(idx, 'weight', e.target.value)}
+                          placeholder="Вага"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                        <input
+                          value={it.band}
+                          onChange={e => t.updateFinishItem(idx, 'band', e.target.value)}
+                          placeholder="Еспандер"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                        <input
+                          value={it.reps}
+                          onChange={e => t.updateFinishItem(idx, 'reps', e.target.value)}
+                          placeholder="Повтори"
+                          className="p-1.5 border rounded bg-white text-xs text-center"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <textarea
+                value={t.workoutNote}
+                onChange={e => t.setWorkoutNote(e.target.value)}
+                placeholder="Примітка до тренування..."
+                className="w-full p-2.5 border rounded-lg text-sm bg-gray-50 min-h-[60px]"
+              />
             </div>
-            <div className="flex gap-3 shrink-0">
-              <button onClick={() => t.setShowTimeEdit(false)} className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-lg font-bold">Скасувати</button>
-              <button onClick={t.saveFinalFreeWorkout} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold flex items-center justify-center gap-2"><Save size={18} /> Зберегти</button>
+
+            <div className="flex gap-2 pt-3 border-t mt-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => t.setShowTimeEdit(false)}
+                className="flex-1 bg-gray-100 text-gray-700 py-3 rounded-xl font-bold text-sm"
+              >
+                Назад
+              </button>
+              <button
+                type="button"
+                onClick={t.saveFinalFreeWorkout}
+                className="flex-1 bg-green-600 text-white py-3 rounded-xl font-bold text-sm shadow-md"
+              >
+                Зберегти в історію
+              </button>
             </div>
+
+            {t.showFinishAddEx && (
+              <ExercisePickerModal
+                exercises={exercises || []}
+                onSelect={ex => {
+                  t.setFinishItems([
+                    ...t.finishItems,
+                    { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }
+                  ]);
+                  t.setShowFinishAddEx(false);
+                }}
+                onClose={() => t.setShowFinishAddEx(false)}
+              />
+            )}
           </div>
-          {t.showFinishAddEx && <ExercisePickerModal exercises={exercises} onClose={() => t.setShowFinishAddEx(false)} onSelect={ex => { t.setFinishItems([...t.finishItems, { exerciseId: ex.id, weight: '', band: '', reps: '', note: '' }]); t.setShowFinishAddEx(false); }} />}
         </div>
       )}
     </div>
@@ -1649,86 +3062,123 @@ function Timers() {
 }
 
 // ==========================================
-// 8. ХАРЧУВАННЯ
+// 8. ХАРЧУВАННЯ (КБЖУ, КОПІЮВАННЯ РАЦІОНУ, ПРОФІЛЬ, ВЛАСНА БАЗА, ШТРИХ-КОД, РУЧНИЙ ВВІД)
 // ==========================================
-const ACTIVITY_OPTIONS = [
-  { value: 1.2, label: 'Сидячий спосіб', factor: '×1.2' },
-  { value: 1.375, label: 'Легка активність', factor: '×1.375' },
-  { value: 1.55, label: 'Помірна активність', factor: '×1.55' },
-  { value: 1.725, label: 'Висока активність', factor: '×1.725' }
-];
-
 function NutritionView() {
   const location = useLocation();
-  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutrition();
+  const nutritionSettings = useNutritionSettings();
+  const { nutritionEnabled, nutritionProfile } = nutritionSettings;
   const todayStr = getLocalDateString(new Date());
 
-  const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
+  const [selectedDate, setSelectedDate] = useState<string>(
+    () => (location.state as any)?.date || todayStr
+  );
   const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
   const [entryMode, setEntryMode] = useState<'custom' | 'barcode' | 'manual'>('custom');
 
+  // Локальний чернетковий стан полів профілю для плавного редагування чисел і дробів
   const [ageInput, setAgeInput] = useState<string>(() => String(nutritionProfile.age));
   const [heightInput, setHeightInput] = useState<string>(() => String(nutritionProfile.height));
   const [weightInput, setWeightInput] = useState<string>(() => String(nutritionProfile.weight));
-  const [proteinInput, setProteinInput] = useState<string>(() => String(nutritionProfile.proteinPerKg));
-  const [bonusInput, setBonusInput] = useState<string>(() => String(nutritionProfile.workoutBonusKcal));
+  const [proteinRateInput, setProteinRateInput] = useState<string>(() =>
+    String(nutritionProfile.proteinPerKg)
+  );
+  const [bonusKcalInput, setBonusKcalInput] = useState<string>(() =>
+    String(nutritionProfile.workoutBonusKcal)
+  );
 
-  const patchProfile = (patch: Partial<NutritionProfile>) => {
-    updateNutritionProfile({ ...nutritionProfile, ...patch });
-  };
-
-  const handleNumericField = (
-    raw: string,
-    setStr: (s: string) => void,
-    field: keyof NutritionProfile,
-    minVal: number
-  ) => {
-    const normalized = raw.replace(',', '.');
-    setStr(normalized);
-    if (normalized.trim() === '') return;
-    const parsed = Number(normalized);
-    if (!Number.isNaN(parsed) && parsed >= minVal) {
-      patchProfile({ [field]: parsed } as Partial<NutritionProfile>);
-    }
-  };
-
-  const handleNumericBlur = (
-    currentStr: string,
-    setStr: (s: string) => void,
-    fallbackVal: number,
-    minVal: number,
-    field: keyof NutritionProfile
-  ) => {
-    const parsed = Number(currentStr.replace(',', '.'));
-    if (currentStr.trim() === '' || Number.isNaN(parsed) || parsed < minVal) {
-      setStr(String(fallbackVal));
-    } else {
-      setStr(String(parsed));
-      patchProfile({ [field]: parsed } as Partial<NutritionProfile>);
-    }
-  };
+  useEffect(() => {
+    setAgeInput(String(nutritionProfile.age));
+    setHeightInput(String(nutritionProfile.height));
+    setWeightInput(String(nutritionProfile.weight));
+    setProteinRateInput(String(nutritionProfile.proteinPerKg));
+    setBonusKcalInput(String(nutritionProfile.workoutBonusKcal));
+  }, [
+    nutritionProfile.age,
+    nutritionProfile.height,
+    nutritionProfile.weight,
+    nutritionProfile.proteinPerKg,
+    nutritionProfile.workoutBonusKcal
+  ]);
 
   const scheduled = useLiveQuery(() => db.scheduled.toArray());
   const historyData = useLiveQuery(() => db.history.toArray());
   const customFoods = useLiveQuery(() => db.foods.toArray());
-  const dayLogs = useLiveQuery(() => db.foodLogs.where('date').equals(selectedDate).toArray(), [selectedDate]);
+  const dayLogs = useLiveQuery(
+    () => db.foodLogs.where('date').equals(selectedDate).toArray(),
+    [selectedDate]
+  );
 
-  // Ручний ввід
+  // Копіювання раціону з іншого дня
+  const [showCopyPicker, setShowCopyPicker] = useState(false);
+  const [copySourceDate, setCopySourceDate] = useState('');
+
+  const yesterdayDate = useMemo(() => {
+    const [y, m, d] = selectedDate.split('-').map(Number);
+    return getLocalDateString(new Date(y, m - 1, d - 1));
+  }, [selectedDate]);
+
+  const yesterdayLogs = useLiveQuery(
+    () => db.foodLogs.where('date').equals(yesterdayDate).toArray(),
+    [yesterdayDate]
+  );
+
+  const allFoodLogs = useLiveQuery(() => db.foodLogs.toArray());
+
+  const recentDatesWithLogs = useMemo(() => {
+    if (!allFoodLogs) return [];
+    const summary = new Map<string, { count: number; kcal: number }>();
+    for (const entry of allFoodLogs) {
+      if (entry.date === selectedDate) continue;
+      const prev = summary.get(entry.date) || { count: 0, kcal: 0 };
+      summary.set(entry.date, {
+        count: prev.count + 1,
+        kcal: prev.kcal + (Number(entry.kcal) || 0)
+      });
+    }
+    return Array.from(summary.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 14);
+  }, [allFoodLogs, selectedDate]);
+
+  const copyRationFromDate = async (sourceDate: string) => {
+    if (!sourceDate || sourceDate === selectedDate) return;
+    const sourceItems = await db.foodLogs.where('date').equals(sourceDate).toArray();
+    if (sourceItems.length === 0) {
+      alert('За обрану дату немає записів харчування.');
+      return;
+    }
+    if ((dayLogs?.length || 0) > 0) {
+      const confirmed = window.confirm(
+        `На ${selectedDate} вже є записи (${dayLogs!.length} поз.). Додати до них ${sourceItems.length} поз. з ${sourceDate}?`
+      );
+      if (!confirmed) return;
+    }
+    const clonedEntries = sourceItems.map(({ id, date, ...rest }) => ({
+      ...rest,
+      id: generateId(),
+      date: selectedDate
+    }));
+    await db.foodLogs.bulkAdd(clonedEntries);
+    setShowCopyPicker(false);
+    setCopySourceDate('');
+  };
+
+  // Ручне внесення + опція збереження у власну базу
   const [manualName, setManualName] = useState('');
-  const [manualGrams, setManualGrams] = useState('');
   const [manualKcal, setManualKcal] = useState('');
   const [manualP, setManualP] = useState('');
   const [manualF, setManualF] = useState('');
   const [manualC, setManualC] = useState('');
-  const [manualSaveToCustom, setManualSaveToCustom] = useState(false);
-  const [manualStatus, setManualStatus] = useState('');
+  const [manualPortionGrams, setManualPortionGrams] = useState('');
+  const [alsoSaveToCustom, setAlsoSaveToCustom] = useState(false);
 
-  // Власна база
+  // Власна база: вибір і додавання в раціон
   const [foodSearch, setFoodSearch] = useState('');
   const [selectedFoodId, setSelectedFoodId] = useState<string>('');
   const [portionGrams, setPortionGrams] = useState('150');
 
-  // Новий продукт у власну базу
+  // Створення нового продукту у власній базі
   const [newFoodName, setNewFoodName] = useState('');
   const [newFoodBarcode, setNewFoodBarcode] = useState('');
   const [newFoodKcal, setNewFoodKcal] = useState('');
@@ -1736,19 +3186,21 @@ function NutritionView() {
   const [newFoodF, setNewFoodF] = useState('');
   const [newFoodC, setNewFoodC] = useState('');
 
-  // Пошук за штрих-кодом / назвою
+  // Пошук за штрих-кодом або назвою (Open Food Facts)
   const [barcodeQuery, setBarcodeQuery] = useState('');
   const [nameQuery, setNameQuery] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState('');
-  const [lookupResults, setLookupResults] = useState<Array<{
-    name: string;
-    barcode?: string;
-    kcal100: number;
-    protein100: number;
-    fat100: number;
-    carbs100: number;
-  }>>([]);
+  const [lookupResults, setLookupResults] = useState<
+    Array<{
+      name: string;
+      barcode?: string;
+      kcal100: number;
+      protein100: number;
+      fat100: number;
+      carbs100: number;
+    }>
+  >([]);
   const [scanGrams, setScanGrams] = useState('100');
   const [scanningCamera, setScanningCamera] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -1765,11 +3217,17 @@ function NutritionView() {
   useEffect(() => () => stopCameraScan(), []);
 
   const isTrainingDay = useMemo(
-    () => (scheduled?.some(s => s.date === selectedDate) || historyData?.some(h => h.date === selectedDate)) || false,
+    () =>
+      scheduled?.some(s => s.date === selectedDate) ||
+      historyData?.some(h => h.date === selectedDate) ||
+      false,
     [scheduled, historyData, selectedDate]
   );
 
-  const norm = useMemo(() => calculateNutritionNorm(nutritionProfile, isTrainingDay), [nutritionProfile, isTrainingDay]);
+  const norm = useMemo(
+    () => calculateNutritionNorm(nutritionProfile, isTrainingDay),
+    [nutritionProfile, isTrainingDay]
+  );
 
   const eatenTotals = useMemo(() => {
     return (dayLogs || []).reduce(
@@ -1793,36 +3251,36 @@ function NutritionView() {
     await db.foodLogs.add({ id: generateId(), date: selectedDate, ...entry });
   };
 
-  const showManualFlash = (msg: string) => {
-    setManualStatus(msg);
-    setTimeout(() => setManualStatus(''), 3000);
-  };
-
-  const saveManualToCustomDb = async (foodTitle: string, kcalVal: number) => {
-    const gramsNum = Number(manualGrams);
-    const baseGrams = gramsNum > 0 ? gramsNum : 100;
-    const per100Factor = 100 / baseGrams;
+  const saveManualItemToCustomDb = async () => {
+    const kcal = Number(manualKcal);
+    if (!kcal || kcal <= 0) {
+      alert('Вкажіть калорійність перед збереженням у власну базу.');
+      return false;
+    }
+    const title = manualName.trim() || 'Страва (ручний ввід)';
+    const g = Number(manualPortionGrams);
+    const factor = g > 0 ? 100 / g : 1;
     await db.foods.add({
       id: generateId(),
-      name: foodTitle,
-      kcal100: Math.round(kcalVal * per100Factor),
-      protein100: Number(((Number(manualP) || 0) * per100Factor).toFixed(1)),
-      fat100: Number(((Number(manualF) || 0) * per100Factor).toFixed(1)),
-      carbs100: Number(((Number(manualC) || 0) * per100Factor).toFixed(1))
+      name: title,
+      kcal100: Math.round(kcal * factor),
+      protein100: Number(((Number(manualP) || 0) * factor).toFixed(1)),
+      fat100: Number(((Number(manualF) || 0) * factor).toFixed(1)),
+      carbs100: Number(((Number(manualC) || 0) * factor).toFixed(1))
     });
+    return true;
   };
 
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const kcal = Number(manualKcal);
     if (!kcal || kcal <= 0) return;
-    const cleanName = manualName.trim() || 'Прийом їжі';
-    const gramsNum = Number(manualGrams);
-    const displayName = gramsNum > 0 ? `${cleanName} (${gramsNum} г)` : cleanName;
+    const g = Number(manualPortionGrams);
+    const title = manualName.trim() || 'Прийом їжі';
 
     await addLogEntry({
-      name: displayName,
-      grams: gramsNum > 0 ? gramsNum : undefined,
+      name: g > 0 ? `${title} (${g} г)` : title,
+      grams: g > 0 ? g : undefined,
       kcal: Math.round(kcal),
       protein: Number(manualP) || 0,
       fat: Number(manualF) || 0,
@@ -1830,32 +3288,40 @@ function NutritionView() {
       source: 'manual'
     });
 
-    if (manualSaveToCustom) {
-      await saveManualToCustomDb(cleanName, kcal);
-      showManualFlash(`«${cleanName}» додано в раціон та у власну базу!`);
-    } else {
-      showManualFlash(`«${displayName}» додано в раціон!`);
+    if (alsoSaveToCustom) {
+      await saveManualItemToCustomDb();
     }
 
-    setManualName(''); setManualGrams(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
+    setManualName('');
+    setManualKcal('');
+    setManualP('');
+    setManualF('');
+    setManualC('');
+    setManualPortionGrams('');
   };
 
-  const handleManualOnlyToCustom = async () => {
-    const kcal = Number(manualKcal);
-    if (!kcal || kcal <= 0) {
-      showManualFlash('Вкажіть калорії (Ккал *)');
-      return;
+  const handleSaveManualOnlyToCustom = async () => {
+    const saved = await saveManualItemToCustomDb();
+    if (saved) {
+      alert('Збережено у власну базу!');
+      setManualName('');
+      setManualKcal('');
+      setManualP('');
+      setManualF('');
+      setManualC('');
+      setManualPortionGrams('');
     }
-    const cleanName = manualName.trim() || 'Продукт';
-    await saveManualToCustomDb(cleanName, kcal);
-    showManualFlash(`«${cleanName}» збережено у власну базу!`);
-    setManualName(''); setManualGrams(''); setManualKcal(''); setManualP(''); setManualF(''); setManualC('');
   };
 
   const filteredCustomFoods = useMemo(
-    () => (customFoods || [])
-      .filter(f => (f.name || '').toLowerCase().includes(foodSearch.toLowerCase()) || (f.barcode && f.barcode.includes(foodSearch.trim())))
-      .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA')),
+    () =>
+      (customFoods || [])
+        .filter(
+          f =>
+            f.name.toLowerCase().includes(foodSearch.toLowerCase()) ||
+            (f.barcode && f.barcode.includes(foodSearch.trim()))
+        )
+        .sort((a, b) => a.name.localeCompare(b.name, 'uk-UA')),
     [customFoods, foodSearch]
   );
 
@@ -1892,7 +3358,12 @@ function NutritionView() {
       fat100: Number(newFoodF) || 0,
       carbs100: Number(newFoodC) || 0
     });
-    setNewFoodName(''); setNewFoodBarcode(''); setNewFoodKcal(''); setNewFoodP(''); setNewFoodF(''); setNewFoodC('');
+    setNewFoodName('');
+    setNewFoodBarcode('');
+    setNewFoodKcal('');
+    setNewFoodP('');
+    setNewFoodF('');
+    setNewFoodC('');
   };
 
   const lookupByBarcode = async (codeOverride?: string) => {
@@ -1904,38 +3375,53 @@ function NutritionView() {
 
     const localMatch = customFoods?.find(f => f.barcode && f.barcode.trim() === code);
     if (localMatch) {
-      setLookupResults([{
-        name: localMatch.name,
-        barcode: localMatch.barcode,
-        kcal100: localMatch.kcal100,
-        protein100: localMatch.protein100,
-        fat100: localMatch.fat100,
-        carbs100: localMatch.carbs100
-      }]);
+      setLookupResults([
+        {
+          name: localMatch.name,
+          barcode: localMatch.barcode,
+          kcal100: localMatch.kcal100,
+          protein100: localMatch.protein100,
+          fat100: localMatch.fat100,
+          carbs100: localMatch.carbs100
+        }
+      ]);
       setLookupLoading(false);
       return;
     }
 
     try {
-      const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`);
+      const res = await fetch(
+        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`
+      );
       const json = await res.json();
       if (json.status === 1 && json.product) {
         const p = json.product;
         const nut = p.nutriments || {};
-        const kcal100 = Math.round(Number(nut['energy-kcal_100g'] ?? (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)) || 0);
-        setLookupResults([{
-          name: p.product_name_uk || p.product_name || `Товар ${code}`,
-          barcode: code,
-          kcal100,
-          protein100: Number(Number(nut.proteins_100g || 0).toFixed(1)),
-          fat100: Number(Number(nut.fat_100g || 0).toFixed(1)),
-          carbs100: Number(Number(nut.carbohydrates_100g || 0).toFixed(1))
-        }]);
+        const kcal100 = Math.round(
+          Number(
+            nut['energy-kcal_100g'] ??
+              (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)
+          ) || 0
+        );
+        setLookupResults([
+          {
+            name: p.product_name_uk || p.product_name || `Товар ${code}`,
+            barcode: code,
+            kcal100,
+            protein100: Number(Number(nut.proteins_100g || 0).toFixed(1)),
+            fat100: Number(Number(nut.fat_100g || 0).toFixed(1)),
+            carbs100: Number(Number(nut.carbohydrates_100g || 0).toFixed(1))
+          }
+        ]);
       } else {
-        setLookupError('Продукт за цим штрих-кодом не знайдено. Можна внести вручну або зберегти у власну базу.');
+        setLookupError(
+          'Продукт за цим штрих-кодом не знайдено. Можна внести вручну або зберегти у власну базу.'
+        );
       }
     } catch {
-      setLookupError('Немає з’єднання з базою штрих-кодів. Скористайтесь власною базою або ручним вводом.');
+      setLookupError(
+        "Немає з'єднання з базою штрих-кодів. Скористайтесь власною базою або ручним вводом."
+      );
     } finally {
       setLookupLoading(false);
     }
@@ -1948,13 +3434,22 @@ function NutritionView() {
     setLookupError('');
     setLookupResults([]);
     try {
-      const res = await fetch(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=8`);
+      const res = await fetch(
+        `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
+          q
+        )}&search_simple=1&action=process&json=1&page_size=8`
+      );
       const json = await res.json();
       const products = Array.isArray(json.products) ? json.products : [];
       const mapped = products
         .map((p: any) => {
           const nut = p.nutriments || {};
-          const kcal100 = Math.round(Number(nut['energy-kcal_100g'] ?? (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)) || 0);
+          const kcal100 = Math.round(
+            Number(
+              nut['energy-kcal_100g'] ??
+                (nut['energy-kj_100g'] ? Number(nut['energy-kj_100g']) / 4.184 : 0)
+            ) || 0
+          );
           return {
             name: p.product_name_uk || p.product_name || '',
             barcode: p.code || undefined,
@@ -1977,19 +3472,25 @@ function NutritionView() {
   const startCameraScan = async () => {
     const BarcodeDetectorCtor = (window as any).BarcodeDetector;
     if (!BarcodeDetectorCtor || !navigator.mediaDevices?.getUserMedia) {
-      setLookupError('Камера/сканер штрих-кодів не підтримується у цьому браузері. Введіть цифри коду вручну.');
+      setLookupError(
+        'Камера/сканер штрих-кодів не підтримується у цьому браузері. Введіть цифри коду вручну.'
+      );
       return;
     }
     try {
       setLookupError('');
       setScanningCamera(true);
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment' }
+      });
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
-      const detector = new BarcodeDetectorCtor({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128'] });
+      const detector = new BarcodeDetectorCtor({
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128']
+      });
       const tick = async () => {
         if (!streamRef.current || !videoRef.current) return;
         try {
@@ -2011,13 +3512,25 @@ function NutritionView() {
     }
   };
 
-  const saveResultToCustomDb = async (item: { name: string; barcode?: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
+  const saveResultToCustomDb = async (item: {
+    name: string;
+    barcode?: string;
+    kcal100: number;
+    protein100: number;
+    fat100: number;
+    carbs100: number;
+  }) => {
     await db.foods.add({ id: generateId(), ...item });
-    setLookupError('');
-    showManualFlash(`«${item.name}» збережено у власну базу.`);
+    alert(`«${item.name}» збережено у власну базу.`);
   };
 
-  const addResultToDayLog = async (item: { name: string; kcal100: number; protein100: number; fat100: number; carbs100: number }) => {
+  const addResultToDayLog = async (item: {
+    name: string;
+    kcal100: number;
+    protein100: number;
+    fat100: number;
+    carbs100: number;
+  }) => {
     const grams = Math.max(1, Number(scanGrams) || 100);
     const factor = grams / 100;
     await addLogEntry({
@@ -2031,13 +3544,20 @@ function NutritionView() {
     });
   };
 
+  const activityOptions = [
+    { val: 1.2, title: 'Сидячий (×1.2)' },
+    { val: 1.375, title: 'Легка (×1.375)' },
+    { val: 1.55, title: 'Помірна (×1.55)' },
+    { val: 1.725, title: 'Висока (×1.725)' }
+  ];
+
   return (
     <div className="p-4 pb-24 space-y-4">
       <div className="flex justify-between items-center">
         <h2 className="text-2xl font-bold">Харчування</h2>
         <button
           type="button"
-          onClick={() => toggleNutritionEnabled()}
+          onClick={() => nutritionSettings.toggleNutritionEnabled()}
           className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
             nutritionEnabled
               ? 'bg-emerald-600 text-white border-emerald-600'
@@ -2050,13 +3570,15 @@ function NutritionView() {
 
       {!nutritionEnabled ? (
         <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm text-center space-y-3">
-          <div className="text-base font-bold text-gray-800">Розрахунок КБЖУ та норми калоражу вимкнено</div>
+          <div className="text-base font-bold text-gray-800">
+            Розрахунок КБЖУ та норми калоражу вимкнено
+          </div>
           <p className="text-xs text-gray-500">
             Усі дані профілю, власна база продуктів і записи раціону зберігаються. Увімкніть модуль, щоб бачити норму та вести облік.
           </p>
           <button
             type="button"
-            onClick={() => toggleNutritionEnabled(true)}
+            onClick={() => nutritionSettings.toggleNutritionEnabled(true)}
             className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm shadow-sm"
           >
             Увімкнути розрахунок КБЖУ
@@ -2065,13 +3587,31 @@ function NutritionView() {
       ) : (
         <>
           <div className="flex bg-gray-200 rounded-lg p-1 text-xs font-bold">
-            <button type="button" onClick={() => setSubTab('log')} className={`flex-1 py-2 rounded-md ${subTab === 'log' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+            <button
+              type="button"
+              onClick={() => setSubTab('log')}
+              className={`flex-1 py-2 rounded-md ${
+                subTab === 'log' ? 'bg-white shadow text-gray-900' : 'text-gray-600'
+              }`}
+            >
               Раціон дня
             </button>
-            <button type="button" onClick={() => setSubTab('custom')} className={`flex-1 py-2 rounded-md ${subTab === 'custom' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+            <button
+              type="button"
+              onClick={() => setSubTab('custom')}
+              className={`flex-1 py-2 rounded-md ${
+                subTab === 'custom' ? 'bg-white shadow text-gray-900' : 'text-gray-600'
+              }`}
+            >
               Власна база ({customFoods?.length || 0})
             </button>
-            <button type="button" onClick={() => setSubTab('profile')} className={`flex-1 py-2 rounded-md ${subTab === 'profile' ? 'bg-white shadow text-gray-900' : 'text-gray-600'}`}>
+            <button
+              type="button"
+              onClick={() => setSubTab('profile')}
+              className={`flex-1 py-2 rounded-md ${
+                subTab === 'profile' ? 'bg-white shadow text-gray-900' : 'text-gray-600'
+              }`}
+            >
               Профіль і норма
             </button>
           </div>
@@ -2079,14 +3619,102 @@ function NutritionView() {
           {subTab === 'log' && (
             <div className="space-y-4">
               <div className="bg-white p-3 rounded-xl border border-gray-200 flex items-center justify-between">
-                <button type="button" onClick={() => shiftDate(-1)} className="p-2 bg-gray-100 rounded-lg"><ChevronLeft size={16} /></button>
+                <button
+                  type="button"
+                  onClick={() => shiftDate(-1)}
+                  className="p-2 bg-gray-100 rounded-lg"
+                >
+                  <ChevronLeft size={16} />
+                </button>
                 <div className="text-center">
-                  <div className="text-sm font-bold text-gray-900">{selectedDate === todayStr ? `Сьогодні (${selectedDate})` : selectedDate}</div>
-                  <div className={`text-[10px] font-bold uppercase ${isTrainingDay ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <div className="text-sm font-bold text-gray-900">
+                    {selectedDate === todayStr ? `Сьогодні (${selectedDate})` : selectedDate}
+                  </div>
+                  <div
+                    className={`text-[10px] font-bold uppercase ${
+                      isTrainingDay ? 'text-blue-600' : 'text-gray-500'
+                    }`}
+                  >
                     {isTrainingDay ? 'День тренування' : 'День відпочинку'} • Норма {norm.targetKcal} ккал
                   </div>
                 </div>
-                <button type="button" onClick={() => shiftDate(1)} className="p-2 bg-gray-100 rounded-lg"><ChevronRight size={16} /></button>
+                <button
+                  type="button"
+                  onClick={() => shiftDate(1)}
+                  className="p-2 bg-gray-100 rounded-lg"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+
+              {/* ШВИДКЕ КОПІЮВАННЯ РАЦІОНУ */}
+              <div className="bg-white p-3 rounded-xl border border-gray-200 shadow-sm space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    disabled={!yesterdayLogs || yesterdayLogs.length === 0}
+                    onClick={() => copyRationFromDate(yesterdayDate)}
+                    className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold border transition-colors ${
+                      yesterdayLogs && yesterdayLogs.length > 0
+                        ? 'bg-blue-50 text-blue-700 border-blue-200 active:scale-[0.99]'
+                        : 'bg-gray-50 text-gray-400 border-gray-200 cursor-not-allowed'
+                    }`}
+                  >
+                    {yesterdayLogs && yesterdayLogs.length > 0
+                      ? `📋 З учора (${yesterdayLogs.length} поз. • ${Math.round(
+                          yesterdayLogs.reduce((s, i) => s + (Number(i.kcal) || 0), 0)
+                        )} ккал)`
+                      : '📋 З учора (порожньо)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowCopyPicker(prev => !prev)}
+                    className="py-2 px-3 rounded-lg text-xs font-bold bg-gray-100 text-gray-700 border border-gray-200 active:scale-[0.99]"
+                  >
+                    {showCopyPicker ? 'Закрити' : 'Інший день…'}
+                  </button>
+                </div>
+
+                {showCopyPicker && (
+                  <div className="pt-2 border-t space-y-2">
+                    <div className="text-[10px] font-bold uppercase text-gray-400">
+                      Скопіювати раціон з іншого дня:
+                    </div>
+                    {recentDatesWithLogs.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {recentDatesWithLogs.map(([dt, info]) => (
+                          <button
+                            key={dt}
+                            type="button"
+                            onClick={() => copyRationFromDate(dt)}
+                            className="text-left px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-[11px] font-medium"
+                          >
+                            <span className="font-bold">{dt}</span> · {info.count} поз. ·{' '}
+                            {Math.round(info.kcal)} ккал
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="date"
+                        value={copySourceDate}
+                        onChange={e => setCopySourceDate(e.target.value)}
+                        className="flex-1 border rounded-lg px-2.5 py-1.5 text-xs bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={!copySourceDate}
+                        onClick={() => copyRationFromDate(copySourceDate)}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 disabled:bg-gray-300 text-white text-xs font-bold"
+                      >
+                        Скопіювати
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5">
@@ -2098,48 +3726,77 @@ function NutritionView() {
                 </div>
                 <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
                   <div
-                    className={`h-full transition-all ${eatenTotals.kcal > norm.targetKcal ? 'bg-orange-500' : 'bg-blue-600'}`}
-                    style={{ width: `${Math.min(100, Math.round((eatenTotals.kcal / Math.max(1, norm.targetKcal)) * 100))}%` }}
+                    className={`h-full transition-all ${
+                      eatenTotals.kcal > norm.targetKcal ? 'bg-orange-500' : 'bg-blue-600'
+                    }`}
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.round((eatenTotals.kcal / Math.max(1, norm.targetKcal)) * 100)
+                      )}%`
+                    }}
                   />
                 </div>
                 <div className="text-[11px] text-gray-500 flex justify-between">
-                  <span>Залишок: <b>{norm.targetKcal - Math.round(eatenTotals.kcal)} ккал</b></span>
-                  <span>Відпочинок: {norm.restKcal} • Тренування: {norm.workoutKcal}</span>
+                  <span>
+                    Залишок: <b>{norm.targetKcal - Math.round(eatenTotals.kcal)} ккал</b>
+                  </span>
+                  <span>
+                    Відпочинок: {norm.restKcal} • Тренування: {norm.workoutKcal}
+                  </span>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-1 text-center text-xs">
                   <div className="bg-blue-50/70 rounded-lg p-2 border border-blue-100">
                     <div className="text-[10px] font-bold text-blue-700 uppercase">Білки</div>
-                    <div className="font-mono font-bold text-gray-900">{eatenTotals.protein.toFixed(0)} / {norm.protein} г</div>
+                    <div className="font-mono font-bold text-gray-900">
+                      {eatenTotals.protein.toFixed(0)} / {norm.protein} г
+                    </div>
                   </div>
                   <div className="bg-amber-50/70 rounded-lg p-2 border border-amber-100">
                     <div className="text-[10px] font-bold text-amber-700 uppercase">Жири</div>
-                    <div className="font-mono font-bold text-gray-900">{eatenTotals.fat.toFixed(0)} / {norm.fat} г</div>
+                    <div className="font-mono font-bold text-gray-900">
+                      {eatenTotals.fat.toFixed(0)} / {norm.fat} г
+                    </div>
                   </div>
                   <div className="bg-emerald-50/70 rounded-lg p-2 border border-emerald-100">
                     <div className="text-[10px] font-bold text-emerald-700 uppercase">Вуглеводи</div>
-                    <div className="font-mono font-bold text-gray-900">{eatenTotals.carbs.toFixed(0)} / {norm.carbs} г</div>
+                    <div className="font-mono font-bold text-gray-900">
+                      {eatenTotals.carbs.toFixed(0)} / {norm.carbs} г
+                    </div>
                   </div>
                 </div>
               </div>
 
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-3">
                 <div className="grid grid-cols-3 gap-1.5 bg-gray-100 p-1 rounded-xl text-[11px] font-bold">
-                  <button type="button" onClick={() => setEntryMode('custom')} className={`py-2 rounded-lg ${entryMode === 'custom' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('custom')}
+                    className={`py-2 rounded-lg ${
+                      entryMode === 'custom' ? 'bg-white shadow text-blue-700' : 'text-gray-600'
+                    }`}
+                  >
                     Власна база
                   </button>
-                  <button type="button" onClick={() => setEntryMode('barcode')} className={`py-2 rounded-lg ${entryMode === 'barcode' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('barcode')}
+                    className={`py-2 rounded-lg ${
+                      entryMode === 'barcode' ? 'bg-white shadow text-blue-700' : 'text-gray-600'
+                    }`}
+                  >
                     Штрих-код / Пошук
                   </button>
-                  <button type="button" onClick={() => setEntryMode('manual')} className={`py-2 rounded-lg ${entryMode === 'manual' ? 'bg-white shadow text-blue-700' : 'text-gray-600'}`}>
+                  <button
+                    type="button"
+                    onClick={() => setEntryMode('manual')}
+                    className={`py-2 rounded-lg ${
+                      entryMode === 'manual' ? 'bg-white shadow text-blue-700' : 'text-gray-600'
+                    }`}
+                  >
                     Ручний ввід
                   </button>
                 </div>
-
-                {manualStatus && (
-                  <div className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg text-center">
-                    {manualStatus}
-                  </div>
-                )}
 
                 {entryMode === 'custom' && (
                   <div className="space-y-2.5">
@@ -2154,7 +3811,7 @@ function NutritionView() {
                     </div>
                     {filteredCustomFoods.length === 0 ? (
                       <div className="text-xs text-gray-400 text-center py-3">
-                        Власна база порожня. Додайте продукти у вкладці <b>«Власна база»</b>, у <b>«Ручному вводі»</b> або за штрих-кодом.
+                        Власна база порожня. Додайте продукти у вкладці <b>«Власна база»</b> або знайдіть за штрих-кодом.
                       </div>
                     ) : (
                       <>
@@ -2199,10 +3856,18 @@ function NutritionView() {
                         placeholder="Штрих-код (напр. 48200...)"
                         className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
                       />
-                      <button type="button" onClick={() => lookupByBarcode()} className="px-3 bg-blue-600 text-white rounded-lg font-bold text-xs flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => lookupByBarcode()}
+                        className="px-3 bg-blue-600 text-white rounded-lg font-bold text-xs flex items-center gap-1"
+                      >
                         <Barcode size={15} /> Знайти
                       </button>
-                      <button type="button" onClick={scanningCamera ? stopCameraScan : startCameraScan} className="px-3 bg-gray-100 border text-gray-800 rounded-lg font-bold text-xs flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={scanningCamera ? stopCameraScan : startCameraScan}
+                        className="px-3 bg-gray-100 border text-gray-800 rounded-lg font-bold text-xs flex items-center gap-1"
+                      >
                         <Camera size={15} /> {scanningCamera ? 'Стоп' : 'Скан'}
                       </button>
                     </div>
@@ -2220,7 +3885,11 @@ function NutritionView() {
                         placeholder="Або пошук за назвою продукту..."
                         className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm"
                       />
-                      <button type="button" onClick={lookupByName} className="px-3.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold text-xs">
+                      <button
+                        type="button"
+                        onClick={lookupByName}
+                        className="px-3.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold text-xs"
+                      >
                         Пошук
                       </button>
                     </div>
@@ -2236,7 +3905,11 @@ function NutritionView() {
                     </div>
 
                     {lookupLoading && <div className="text-xs text-gray-500 text-center py-2">Пошук...</div>}
-                    {lookupError && <div className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">{lookupError}</div>}
+                    {lookupError && (
+                      <div className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                        {lookupError}
+                      </div>
+                    )}
 
                     <div className="space-y-2 max-h-60 overflow-y-auto">
                       {lookupResults.map((res, idx) => (
@@ -2246,10 +3919,18 @@ function NutritionView() {
                             На 100 г: {res.kcal100} ккал • Б {res.protein100} / Ж {res.fat100} / В {res.carbs100}
                           </div>
                           <div className="flex gap-2">
-                            <button type="button" onClick={() => addResultToDayLog(res)} className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold">
+                            <button
+                              type="button"
+                              onClick={() => addResultToDayLog(res)}
+                              className="flex-1 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold"
+                            >
                               У раціон
                             </button>
-                            <button type="button" onClick={() => saveResultToCustomDb(res)} className="px-3 py-2 bg-white border rounded-lg text-xs font-bold text-gray-700">
+                            <button
+                              type="button"
+                              onClick={() => saveResultToCustomDb(res)}
+                              className="px-3 py-2 bg-white border rounded-lg text-xs font-bold text-gray-700"
+                            >
                               У власну базу
                             </button>
                           </div>
@@ -2261,22 +3942,12 @@ function NutritionView() {
 
                 {entryMode === 'manual' && (
                   <form onSubmit={handleManualSubmit} className="space-y-2.5">
-                    <div className="flex gap-2">
-                      <input
-                        value={manualName}
-                        onChange={e => setManualName(e.target.value)}
-                        placeholder="Назва продукту або страви"
-                        className="flex-1 p-2.5 border rounded-lg bg-gray-50 text-sm"
-                      />
-                      <input
-                        type="number"
-                        step="any"
-                        value={manualGrams}
-                        onChange={e => setManualGrams(e.target.value)}
-                        placeholder="Грам (100)"
-                        className="w-24 p-2.5 border rounded-lg bg-gray-50 text-sm font-mono text-center"
-                      />
-                    </div>
+                    <input
+                      value={manualName}
+                      onChange={e => setManualName(e.target.value)}
+                      placeholder="Назва (необов'язково, напр. Обід)"
+                      className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm"
+                    />
                     <div className="grid grid-cols-2 gap-2">
                       <input
                         type="number"
@@ -2312,23 +3983,34 @@ function NutritionView() {
                         className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
                       />
                     </div>
-                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 bg-gray-50 px-3 py-2 rounded-lg border border-gray-200 cursor-pointer select-none">
+                    <input
+                      type="number"
+                      step="any"
+                      value={manualPortionGrams}
+                      onChange={e => setManualPortionGrams(e.target.value)}
+                      placeholder="Вага порції в г (необов'язково, для перерахунку на 100 г)"
+                      className="w-full p-2.5 border rounded-lg bg-gray-50 text-xs font-mono"
+                    />
+                    <label className="flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer select-none">
                       <input
                         type="checkbox"
-                        checked={manualSaveToCustom}
-                        onChange={e => setManualSaveToCustom(e.target.checked)}
+                        checked={alsoSaveToCustom}
+                        onChange={e => setAlsoSaveToCustom(e.target.checked)}
                         className="w-4 h-4 rounded text-blue-600"
                       />
-                      <span>Також зберегти у «Власну базу» (перерахунок на 100 г)</span>
+                      <span>Також зберегти у власну базу</span>
                     </label>
                     <div className="flex gap-2">
-                      <button type="submit" className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
-                        У раціон
+                      <button
+                        type="submit"
+                        className="flex-1 bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm"
+                      >
+                        Записати в раціон
                       </button>
                       <button
                         type="button"
-                        onClick={handleManualOnlyToCustom}
-                        className="px-3.5 bg-white border border-gray-300 text-gray-800 py-2.5 rounded-lg font-bold text-xs"
+                        onClick={handleSaveManualOnlyToCustom}
+                        className="px-3.5 bg-gray-100 text-gray-800 border border-gray-300 py-2.5 rounded-lg font-bold text-xs"
                       >
                         У власну базу
                       </button>
@@ -2339,11 +4021,14 @@ function NutritionView() {
 
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div className="text-xs font-bold uppercase text-gray-500">Записи за {selectedDate}</div>
-                {(!dayLogs || dayLogs.length === 0) ? (
+                {!dayLogs || dayLogs.length === 0 ? (
                   <div className="text-xs text-gray-400 py-3 text-center">Записів за цей день ще немає</div>
                 ) : (
                   dayLogs.map(log => (
-                    <div key={log.id} className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border border-gray-100">
+                    <div
+                      key={log.id}
+                      className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border border-gray-100"
+                    >
                       <div className="pr-2">
                         <div className="text-xs font-bold text-gray-900">{log.name}</div>
                         <div className="text-[11px] font-mono text-gray-500">
@@ -2366,8 +4051,13 @@ function NutritionView() {
 
           {subTab === 'custom' && (
             <div className="space-y-4">
-              <form onSubmit={handleCreateCustomFood} className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5">
-                <div className="text-xs font-bold uppercase text-gray-500">Новий продукт / страва (на 100 г)</div>
+              <form
+                onSubmit={handleCreateCustomFood}
+                className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2.5"
+              >
+                <div className="text-xs font-bold uppercase text-gray-500">
+                  Новий продукт / страва (на 100 г)
+                </div>
                 <input
                   value={newFoodName}
                   onChange={e => setNewFoodName(e.target.value)}
@@ -2382,31 +4072,79 @@ function NutritionView() {
                   className="w-full p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
                 />
                 <div className="grid grid-cols-2 gap-2">
-                  <input type="number" step="any" required value={newFoodKcal} onChange={e => setNewFoodKcal(e.target.value)} placeholder="Ккал / 100г *" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
-                  <input type="number" step="any" value={newFoodP} onChange={e => setNewFoodP(e.target.value)} placeholder="Білки / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
-                  <input type="number" step="any" value={newFoodF} onChange={e => setNewFoodF(e.target.value)} placeholder="Жири / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
-                  <input type="number" step="any" value={newFoodC} onChange={e => setNewFoodC(e.target.value)} placeholder="Вуглеводи / 100г" className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono" />
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={newFoodKcal}
+                    onChange={e => setNewFoodKcal(e.target.value)}
+                    placeholder="Ккал / 100г *"
+                    className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={newFoodP}
+                    onChange={e => setNewFoodP(e.target.value)}
+                    placeholder="Білки / 100г"
+                    className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={newFoodF}
+                    onChange={e => setNewFoodF(e.target.value)}
+                    placeholder="Жири / 100г"
+                    className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                  />
+                  <input
+                    type="number"
+                    step="any"
+                    value={newFoodC}
+                    onChange={e => setNewFoodC(e.target.value)}
+                    placeholder="Вуглеводи / 100г"
+                    className="p-2.5 border rounded-lg bg-gray-50 text-sm font-mono"
+                  />
                 </div>
-                <button type="submit" className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm">
+                <button
+                  type="submit"
+                  className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-bold text-sm"
+                >
                   Зберегти у власну базу
                 </button>
               </form>
 
               <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm space-y-2">
                 <div className="text-xs font-bold uppercase text-gray-500">Збережені продукти</div>
-                {(!customFoods || customFoods.length === 0) ? (
-                  <div className="text-xs text-gray-400 py-3 text-center">Поки що немає збережених продуктів</div>
+                {!customFoods || customFoods.length === 0 ? (
+                  <div className="text-xs text-gray-400 py-3 text-center">
+                    Поки що немає збережених продуктів
+                  </div>
                 ) : (
                   customFoods
                     .slice()
                     .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'uk-UA'))
                     .map(f => (
-                      <div key={f.id} className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border">
+                      <div
+                        key={f.id}
+                        className="flex justify-between items-center p-2.5 bg-gray-50 rounded-xl border"
+                      >
                         <div>
-                          <div className="text-xs font-bold text-gray-900">{f.name} {f.barcode ? <span className="font-mono text-gray-400">#{f.barcode}</span> : null}</div>
-                          <div className="text-[11px] font-mono text-gray-500">{f.kcal100} ккал • Б {f.protein100} / Ж {f.fat100} / В {f.carbs100}</div>
+                          <div className="text-xs font-bold text-gray-900">
+                            {f.name}{' '}
+                            {f.barcode ? (
+                              <span className="font-mono text-gray-400">#{f.barcode}</span>
+                            ) : null}
+                          </div>
+                          <div className="text-[11px] font-mono text-gray-500">
+                            {f.kcal100} ккал • Б {f.protein100} / Ж {f.fat100} / В {f.carbs100}
+                          </div>
                         </div>
-                        <button type="button" onClick={() => db.foods.delete(f.id)} className="p-2 text-red-500 bg-red-50 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() => db.foods.delete(f.id)}
+                          className="p-2 text-red-500 bg-red-50 rounded-lg"
+                        >
                           <Trash2 size={15} />
                         </button>
                       </div>
@@ -2423,15 +4161,27 @@ function NutritionView() {
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => patchProfile({ sex: 'male' })}
-                  className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'male' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                  onClick={() =>
+                    nutritionSettings.updateNutritionProfile({ ...nutritionProfile, sex: 'male' })
+                  }
+                  className={`py-2.5 rounded-xl text-xs font-bold border ${
+                    nutritionProfile.sex === 'male'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-gray-50 text-gray-700'
+                  }`}
                 >
                   Чоловік
                 </button>
                 <button
                   type="button"
-                  onClick={() => patchProfile({ sex: 'female' })}
-                  className={`py-2.5 rounded-xl text-xs font-bold border ${nutritionProfile.sex === 'female' ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                  onClick={() =>
+                    nutritionSettings.updateNutritionProfile({ ...nutritionProfile, sex: 'female' })
+                  }
+                  className={`py-2.5 rounded-xl text-xs font-bold border ${
+                    nutritionProfile.sex === 'female'
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-gray-50 text-gray-700'
+                  }`}
                 >
                   Жінка
                 </button>
@@ -2441,67 +4191,104 @@ function NutritionView() {
                 <div>
                   <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вік</label>
                   <input
-                    type="text"
-                    inputMode="numeric"
+                    type="number"
                     value={ageInput}
-                    onChange={e => handleNumericField(e.target.value, setAgeInput, 'age', 10)}
-                    onBlur={() => handleNumericBlur(ageInput, setAgeInput, nutritionProfile.age, 10, 'age')}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setAgeInput(raw);
+                      const num = Number(raw);
+                      if (raw !== '' && !Number.isNaN(num) && num > 0) {
+                        nutritionSettings.updateNutritionProfile({ ...nutritionProfile, age: num });
+                      }
+                    }}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Зріст (см)</label>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Зріст (см)
+                  </label>
                   <input
-                    type="text"
-                    inputMode="numeric"
+                    type="number"
                     value={heightInput}
-                    onChange={e => handleNumericField(e.target.value, setHeightInput, 'height', 100)}
-                    onBlur={() => handleNumericBlur(heightInput, setHeightInput, nutritionProfile.height, 100, 'height')}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setHeightInput(raw);
+                      const num = Number(raw);
+                      if (raw !== '' && !Number.isNaN(num) && num > 0) {
+                        nutritionSettings.updateNutritionProfile({ ...nutritionProfile, height: num });
+                      }
+                    }}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Вага (кг)</label>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Вага (кг)
+                  </label>
                   <input
-                    type="text"
-                    inputMode="decimal"
+                    type="number"
+                    step="0.1"
                     value={weightInput}
-                    onChange={e => handleNumericField(e.target.value, setWeightInput, 'weight', 25)}
-                    onBlur={() => handleNumericBlur(weightInput, setWeightInput, nutritionProfile.weight, 25, 'weight')}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setWeightInput(raw);
+                      const num = Number(raw.replace(',', '.'));
+                      if (raw !== '' && !Number.isNaN(num) && num > 0) {
+                        nutritionSettings.updateNutritionProfile({ ...nutritionProfile, weight: num });
+                      }
+                    }}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
               </div>
 
               <div className="text-xs">
-                <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Побутова активність</label>
+                <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1.5">
+                  Побутова активність
+                </label>
                 <div className="grid grid-cols-2 gap-1.5">
-                  {ACTIVITY_OPTIONS.map(opt => {
-                    const isSelected = Math.abs(nutritionProfile.activity - opt.value) < 0.001;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        onClick={() => patchProfile({ activity: opt.value })}
-                        className={`p-2 rounded-xl border text-left transition-colors ${isSelected ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700 border-gray-200'}`}
-                      >
-                        <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
-                        <div className={`text-[10px] font-mono ${isSelected ? 'text-blue-100' : 'text-gray-400'}`}>{opt.factor}</div>
-                      </button>
-                    );
-                  })}
+                  {activityOptions.map(opt => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() =>
+                        nutritionSettings.updateNutritionProfile({
+                          ...nutritionProfile,
+                          activity: opt.val
+                        })
+                      }
+                      className={`py-2 px-2 rounded-xl border text-[11px] font-bold ${
+                        Math.abs(Number(nutritionProfile.activity) - opt.val) < 0.001
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-gray-50 text-gray-700'
+                      }`}
+                    >
+                      {opt.title}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
                 {(['cut', 'maintain', 'bulk'] as const).map(g => {
-                  const labels = { cut: 'Схуднення -15%', maintain: 'Підтримка', bulk: 'Набір +15%' };
+                  const labels = {
+                    cut: 'Схуднення -15%',
+                    maintain: 'Підтримка',
+                    bulk: 'Набір +15%'
+                  };
                   return (
                     <button
                       key={g}
                       type="button"
-                      onClick={() => patchProfile({ goal: g })}
-                      className={`py-2 px-1.5 rounded-xl border text-[11px] ${nutritionProfile.goal === g ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700'}`}
+                      onClick={() =>
+                        nutritionSettings.updateNutritionProfile({ ...nutritionProfile, goal: g })
+                      }
+                      className={`py-2 px-1.5 rounded-xl border text-[11px] ${
+                        nutritionProfile.goal === g
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-gray-50 text-gray-700'
+                      }`}
                     >
                       {labels[g]}
                     </button>
@@ -2511,34 +4298,64 @@ function NutritionView() {
 
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Білок (г / кг ваги)</label>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Білок (г / кг ваги)
+                  </label>
                   <input
-                    type="text"
-                    inputMode="decimal"
-                    value={proteinInput}
-                    onChange={e => handleNumericField(e.target.value, setProteinInput, 'proteinPerKg', 0.5)}
-                    onBlur={() => handleNumericBlur(proteinInput, setProteinInput, nutritionProfile.proteinPerKg, 0.5, 'proteinPerKg')}
+                    type="number"
+                    step="0.1"
+                    value={proteinRateInput}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setProteinRateInput(raw);
+                      const num = Number(raw.replace(',', '.'));
+                      if (raw !== '' && !Number.isNaN(num) && num > 0) {
+                        nutritionSettings.updateNutritionProfile({
+                          ...nutritionProfile,
+                          proteinPerKg: num
+                        });
+                      }
+                    }}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Бонус ккал у день трен.</label>
+                  <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">
+                    Бонус ккал у день трен.
+                  </label>
                   <input
-                    type="text"
-                    inputMode="numeric"
-                    value={bonusInput}
-                    onChange={e => handleNumericField(e.target.value, setBonusInput, 'workoutBonusKcal', 0)}
-                    onBlur={() => handleNumericBlur(bonusInput, setBonusInput, nutritionProfile.workoutBonusKcal, 0, 'workoutBonusKcal')}
+                    type="number"
+                    step="10"
+                    value={bonusKcalInput}
+                    onChange={e => {
+                      const raw = e.target.value;
+                      setBonusKcalInput(raw);
+                      const num = Number(raw);
+                      if (raw !== '' && !Number.isNaN(num) && num >= 0) {
+                        nutritionSettings.updateNutritionProfile({
+                          ...nutritionProfile,
+                          workoutBonusKcal: num
+                        });
+                      }
+                    }}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
               </div>
 
               <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-xs space-y-1">
-                <div className="font-bold text-blue-900">Розраховані орієнтири (BMR: {norm.bmr} ккал):</div>
-                <div className="font-mono text-gray-800">День відпочинку: <b>{norm.restKcal} ккал</b></div>
-                <div className="font-mono text-gray-800">День тренування: <b>{norm.workoutKcal} ккал</b></div>
-                <div className="font-mono text-gray-700">Макроси: Б {norm.protein} г • Ж {norm.fat} г • В {norm.carbs} г</div>
+                <div className="font-bold text-blue-900">
+                  Розраховані орієнтири (BMR: {norm.bmr} ккал):
+                </div>
+                <div className="font-mono text-gray-800">
+                  День відпочинку: <b>{norm.restKcal} ккал</b>
+                </div>
+                <div className="font-mono text-gray-800">
+                  День тренування: <b>{norm.workoutKcal} ккал</b>
+                </div>
+                <div className="font-mono text-gray-700">
+                  Макроси: Б {norm.protein} г • Ж {norm.fat} г • В {norm.carbs} г
+                </div>
               </div>
             </div>
           )}
@@ -2557,7 +4374,11 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
       <div className="bg-white w-full max-w-md rounded-2xl p-5 max-h-[84vh] overflow-y-auto shadow-2xl">
         <div className="flex justify-between items-center mb-4 border-b pb-3 sticky top-0 bg-white z-10">
           <h3 className="font-bold text-lg text-gray-900">📖 Інструкція користувача</h3>
-          <button onClick={onClose} className="text-gray-400 bg-gray-100 rounded-full p-1.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-gray-400 bg-gray-100 rounded-full p-1.5"
+          >
             <X size={20} />
           </button>
         </div>
@@ -2572,14 +4393,14 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
               <b>Android (Chrome):</b> меню <b>⋮</b> → <b>«Додати на головний екран»</b>.
             </p>
             <p className="text-xs text-blue-800 mt-1">
-              ⚠️ Після встановлення відкривайте щоденник лише з іконки на головному екрані: пам'ять Safari та пам'ять іконки розділені.
+              ⚠️ Після встановлення відкривайте щоденник лише з іконки на головному екрані: пам&apos;ять Safari та пам&apos;ять іконки розділені.
             </p>
           </div>
 
           <div>
-            <div className="font-bold text-gray-900 mb-1">2. Вправи, Шаблони та Групи м'язів</div>
+            <div className="font-bold text-gray-900 mb-1">2. Вправи, Шаблони та Групи м&apos;язів</div>
             <p>
-              <b>Вправи:</b> довідник рухів із пошуком та фільтром. Натисніть <b>+</b>, щоб створити свою вправу, або <b>«Групи м'язів»</b>, щоб додавати, перейменовувати чи видаляти категорії.
+              <b>Вправи:</b> довідник рухів із пошуком та фільтром. Натисніть <b>+</b>, щоб створити свою вправу, або <b>«Групи»</b>, щоб додавати, перейменовувати чи видаляти категорії.
             </p>
             <p className="mt-1">
               <b>Тренування:</b> конструктор програм. Можна додати одну вправу кілька разів (окремо під кожен підхід), вказати вагу, еспандер, повтори (<code>10-5-10</code>, <code>5x8</code>) і змінити порядок стрілками.
@@ -2589,7 +4410,7 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
           <div>
             <div className="font-bold text-gray-900 mb-1">3. Календар («План»)</div>
             <p>
-              <b>Таблиця (7 днів):</b> планування на тиждень, гортання дат свайпом вліво/вправо та картка обраного дня знизу зі швидким стартом.
+              <b>Таблиця (7 днів):</b> планування на тиждень, гортання дат свайпом вліво/вправо та картка обраного дня знизу зі швидким стартом і балансом КБЖУ (Факт / План).
             </p>
             <p className="mt-1">
               <b>Місяць:</b> огляд історії з кольоровим розділенням місяців. Натисніть на день, щоб запустити таймер, переглянути примітку або відмітити тренування виконаним без таймера (<code>--:--</code>).
@@ -2609,14 +4430,14 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
           <div>
             <div className="font-bold text-gray-900 mb-1">5. Харчування та КБЖУ</div>
             <p>
-              Модуль можна увімкнути або вимкнути перемикачем угорі вкладки. Розраховує норму для дня відпочинку та дня тренування, підтримує власну базу продуктів, пошук за штрих-кодом/назвою та ручне внесення.
+              Модуль можна увімкнути або вимкнути перемикачем угорі вкладки. Розраховує норму для дня відпочинку та дня тренування, підтримує швидке копіювання раціону з учора або іншого дня, власну базу продуктів, пошук за штрих-кодом/назвою та ручне внесення.
             </p>
           </div>
 
           <div className="bg-amber-50 p-3 rounded-xl border border-amber-200">
             <div className="font-bold text-amber-900 mb-1">6. Резервне копіювання (Бекап)</div>
             <p className="mb-1.5">
-              Усі дані зберігаються <b>тільки в пам'яті вашого телефону</b> без серверів і реєстрації. Якщо очистити кеш браузера або видалити іконку — історія зітреться.
+              Усі дані зберігаються <b>тільки в пам&apos;яті вашого телефону</b> без серверів і реєстрації. Якщо очистити кеш браузера або видалити іконку — історія зітреться.
             </p>
             <ul className="list-disc pl-4 space-y-1 text-xs text-amber-950">
               <li>
@@ -2632,7 +4453,11 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
 
-        <button onClick={onClose} className="w-full mt-5 bg-blue-600 text-white py-3 rounded-xl font-bold shadow-sm">
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full mt-5 bg-blue-600 text-white py-3 rounded-xl font-bold shadow-sm"
+        >
           Зрозуміло
         </button>
       </div>
@@ -2641,7 +4466,6 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
 }
 
 function DataSync() {
-  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutrition();
   const [csvPeriod, setCsvPeriod] = useState<'all' | '30' | '7'>('all');
   const [copyStatus, setCopyStatus] = useState('');
   const [showGuide, setShowGuide] = useState(false);
@@ -2673,28 +4497,48 @@ function DataSync() {
       const s = String(val ?? '').split(cr).join('').split(nl).join(' ').split('"').join('""');
       return `"${s}"`;
     };
-    const header = ['Дата', 'Тренування', "Група м'язів", 'Загальний час', 'Розминка', 'Основна', 'Заминка', 'Вправа', 'Вага', 'Еспандер', 'Повтори', 'Примітка'];
+    const header = [
+      'Дата',
+      'Тренування',
+      "Група м'язів",
+      'Загальний час',
+      'Розминка',
+      'Основна',
+      'Заминка',
+      'Вправа',
+      'Вага',
+      'Еспандер',
+      'Повтори',
+      'Примітка'
+    ];
     const rows: string[] = [header.map(esc).join(',')];
     for (const h of filtered) {
       const w = workouts.find(x => x.id === h.workoutId || x.name === h.workoutName);
       const { warmup, main, cooldown, cleanNote } = parseBreakdown(h.note || '');
-      const items = h.items && h.items.length > 0 ? h.items : [{ exerciseId: '', weight: '', band: '', reps: '', note: '' }];
+      const items =
+        h.items && h.items.length > 0
+          ? h.items
+          : [{ exerciseId: '', weight: '', band: '', reps: '', note: '' }];
       for (const item of items) {
         const ex = exercises.find(e => e.id === item.exerciseId);
-        rows.push([
-          h.date,
-          h.workoutName,
-          w?.muscle || 'Загальна',
-          formatDuration(h.duration),
-          warmup,
-          main,
-          cooldown,
-          item.exNameSnapshot || ex?.name || '',
-          item.weight,
-          item.band,
-          item.reps,
-          cleanNote
-        ].map(esc).join(','));
+        rows.push(
+          [
+            h.date,
+            h.workoutName,
+            w?.muscle || 'Загальна',
+            formatDuration(h.duration),
+            warmup,
+            main,
+            cooldown,
+            item.exNameSnapshot || ex?.name || '',
+            item.weight,
+            item.band,
+            item.reps,
+            cleanNote
+          ]
+            .map(esc)
+            .join(',')
+        );
       }
     }
     return rows.join(nl);
@@ -2728,8 +4572,8 @@ function DataSync() {
       foods: await db.foods.toArray(),
       foodLogs: await db.foodLogs.toArray(),
       muscleGroups: loadStoredMuscleGroups(),
-      nutritionEnabled,
-      nutritionProfile
+      nutritionEnabled: loadNutritionEnabled(),
+      nutritionProfile: loadNutritionProfile()
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -2750,23 +4594,34 @@ function DataSync() {
         }
         if (!window.confirm('Замінити всі поточні дані на дані з файлу?')) return;
         if (Array.isArray(data.muscleGroups)) saveStoredMuscleGroups(data.muscleGroups);
-        if (typeof data.nutritionEnabled === 'boolean') toggleNutritionEnabled(data.nutritionEnabled);
-        if (data.nutritionProfile && typeof data.nutritionProfile === 'object') updateNutritionProfile(data.nutritionProfile);
+        if (typeof data.nutritionEnabled === 'boolean') saveNutritionEnabled(data.nutritionEnabled);
+        if (data.nutritionProfile && typeof data.nutritionProfile === 'object') {
+          saveNutritionProfile(data.nutritionProfile);
+        }
 
-        await db.transaction('rw', db.exercises, db.workouts, db.scheduled, db.history, db.foods, db.foodLogs, async () => {
-          await db.exercises.clear();
-          await db.workouts.clear();
-          await db.scheduled.clear();
-          await db.history.clear();
-          await db.foods.clear();
-          await db.foodLogs.clear();
-          await db.exercises.bulkAdd(data.exercises);
-          await db.workouts.bulkAdd(data.workouts);
-          if (Array.isArray(data.scheduled)) await db.scheduled.bulkAdd(data.scheduled);
-          if (Array.isArray(data.history)) await db.history.bulkAdd(data.history);
-          if (Array.isArray(data.foods)) await db.foods.bulkAdd(data.foods);
-          if (Array.isArray(data.foodLogs)) await db.foodLogs.bulkAdd(data.foodLogs);
-        });
+        await db.transaction(
+          'rw',
+          db.exercises,
+          db.workouts,
+          db.scheduled,
+          db.history,
+          db.foods,
+          db.foodLogs,
+          async () => {
+            await db.exercises.clear();
+            await db.workouts.clear();
+            await db.scheduled.clear();
+            await db.history.clear();
+            await db.foods.clear();
+            await db.foodLogs.clear();
+            await db.exercises.bulkAdd(data.exercises);
+            await db.workouts.bulkAdd(data.workouts);
+            if (Array.isArray(data.scheduled)) await db.scheduled.bulkAdd(data.scheduled);
+            if (Array.isArray(data.history)) await db.history.bulkAdd(data.history);
+            if (Array.isArray(data.foods)) await db.foods.bulkAdd(data.foods);
+            if (Array.isArray(data.foodLogs)) await db.foodLogs.bulkAdd(data.foodLogs);
+          }
+        );
         alert('Дані успішно відновлено!');
         window.location.reload();
       } catch {
@@ -2789,6 +4644,7 @@ function DataSync() {
       <div className="flex justify-between items-center mb-5">
         <h2 className="text-2xl font-bold">Дані та Бекап</h2>
         <button
+          type="button"
           onClick={() => setShowGuide(true)}
           className="bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-xl text-sm font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
         >
@@ -2799,25 +4655,45 @@ function DataSync() {
       <div className="space-y-4">
         <div className="bg-white p-4 rounded-xl border border-blue-200 shadow-sm">
           <h3 className="font-bold text-blue-800 mb-2">Аналіз тренувань (CSV)</h3>
-          <select value={csvPeriod} onChange={e => setCsvPeriod(e.target.value as any)} className="w-full p-2.5 border rounded-lg mb-3 bg-gray-50 text-sm font-medium">
+          <select
+            value={csvPeriod}
+            onChange={e => setCsvPeriod(e.target.value as any)}
+            className="w-full p-2.5 border rounded-lg mb-3 bg-gray-50 text-sm font-medium"
+          >
             <option value="all">За весь час</option>
             <option value="30">За останні 30 днів</option>
             <option value="7">За останні 7 днів</option>
           </select>
           <div className="flex gap-2">
-            <button onClick={downloadCSV} className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold text-sm flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={downloadCSV}
+              className="flex-1 bg-blue-600 text-white py-3 rounded-lg font-bold text-sm flex items-center justify-center gap-1.5"
+            >
               <Download size={16} /> Завантажити CSV
             </button>
-            <button onClick={copyCSV} className="flex-1 bg-blue-50 text-blue-700 py-3 rounded-lg font-bold text-sm border border-blue-200 flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={copyCSV}
+              className="flex-1 bg-blue-50 text-blue-700 py-3 rounded-lg font-bold text-sm border border-blue-200 flex items-center justify-center gap-1.5"
+            >
               <Copy size={16} /> Скопіювати звіт
             </button>
           </div>
-          {copyStatus && <div className="text-xs text-green-600 font-bold mt-2 text-center">{copyStatus}</div>}
+          {copyStatus && (
+            <div className="text-xs text-green-600 font-bold mt-2 text-center">{copyStatus}</div>
+          )}
         </div>
 
         <div className="bg-white p-4 rounded-xl border shadow-sm">
           <h3 className="font-bold mb-2">Експорт (Повний бекап JSON)</h3>
-          <button onClick={exportData} className="w-full bg-gray-800 text-white py-3 rounded-lg font-bold">Вивантажити бекап</button>
+          <button
+            type="button"
+            onClick={exportData}
+            className="w-full bg-gray-800 text-white py-3 rounded-lg font-bold"
+          >
+            Вивантажити бекап
+          </button>
         </div>
 
         <div className="bg-white p-4 rounded-xl border shadow-sm">
@@ -2827,7 +4703,13 @@ function DataSync() {
 
         <div className="bg-red-50 p-4 rounded-xl border border-red-200 mt-6">
           <h3 className="font-bold text-red-700 mb-2">Небезпечна зона</h3>
-          <button onClick={clearPhone} className="w-full bg-red-600 text-white py-3 rounded-lg font-bold">Очистити телефон</button>
+          <button
+            type="button"
+            onClick={clearPhone}
+            className="w-full bg-red-600 text-white py-3 rounded-lg font-bold"
+          >
+            Очистити телефон
+          </button>
         </div>
       </div>
 
@@ -2848,10 +4730,23 @@ export default function App() {
         if ((await db.exercises.count()) === 0) {
           const inserted = initialExercises.map(ex => ({ id: generateId(), ...ex }));
           await db.exercises.bulkAdd(inserted);
-          await db.workouts.bulkAdd(initialWorkouts.map(w => ({
-            id: generateId(), name: w.name, muscle: w.muscle, note: '',
-            items: w.exercises.map(exName => ({ exerciseId: inserted.find(e => e.name === exName)?.id || '', weight: '', band: '', reps: '', note: '' })).filter(it => it.exerciseId !== '')
-          })));
+          await db.workouts.bulkAdd(
+            initialWorkouts.map(w => ({
+              id: generateId(),
+              name: w.name,
+              muscle: w.muscle,
+              note: '',
+              items: w.exercises
+                .map(exName => ({
+                  exerciseId: inserted.find(e => e.name === exName)?.id || '',
+                  weight: '',
+                  band: '',
+                  reps: '',
+                  note: ''
+                }))
+                .filter(it => it.exerciseId !== '')
+            }))
+          );
         }
       } catch (err) {
         console.error('Помилка ініціалізації БД:', err);
@@ -2862,8 +4757,8 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <NutritionProvider>
-        <BrowserRouter basename="/w_jornal">
+      <BrowserRouter basename="/w_jornal">
+        <NutritionProvider>
           <TimerProvider>
             <div className="min-h-screen bg-gray-50 font-sans">
               <Routes>
@@ -2874,30 +4769,72 @@ export default function App() {
                 <Route path="/nutrition" element={<NutritionView />} />
                 <Route path="/data" element={<DataSync />} />
               </Routes>
+
               <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
-                <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
+                <NavLink
+                  to="/"
+                  end
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <CalendarIcon size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
                 </NavLink>
-                <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
+                <NavLink
+                  to="/workouts"
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <Activity size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">
+                    Тренування
+                  </span>
                 </NavLink>
-                <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
+                <NavLink
+                  to="/exercises"
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <Dumbbell size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
                 </NavLink>
-                <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
+                <NavLink
+                  to="/timer"
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <TimerIcon size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
                 </NavLink>
-                <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
+                <NavLink
+                  to="/nutrition"
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <Utensils size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">
+                    Харчування
+                  </span>
                 </NavLink>
-                <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                  <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
+                <NavLink
+                  to="/data"
+                  className={({ isActive }) =>
+                    `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`
+                  }
+                >
+                  <Settings size={20} />
+                  <span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
                 </NavLink>
               </nav>
             </div>
           </TimerProvider>
-        </BrowserRouter>
-      </NutritionProvider>
+        </NutritionProvider>
+      </BrowserRouter>
     </ErrorBoundary>
   );
 }
