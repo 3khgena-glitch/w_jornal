@@ -163,34 +163,38 @@ const loadNutritionEnabled = (): boolean => {
 
 const saveNutritionEnabled = (enabled: boolean) => {
   safeSetStorage(NUTRITION_ENABLED_KEY, String(enabled));
-  window.dispatchEvent(new CustomEvent('nutrition-enabled-updated', { detail: enabled }));
+};
+
+const normalizeNutritionProfile = (rawObj: any): NutritionProfile => {
+  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
+    return { ...DEFAULT_NUTRITION_PROFILE };
+  }
+  const parsedActivity = Number(rawObj.activity);
+  const validActivities = [1.2, 1.375, 1.55, 1.725];
+  const activity = validActivities.includes(parsedActivity) ? parsedActivity : DEFAULT_NUTRITION_PROFILE.activity;
+
+  return {
+    sex: rawObj.sex === 'female' ? 'female' : 'male',
+    age: Number(rawObj.age) > 0 ? Number(rawObj.age) : DEFAULT_NUTRITION_PROFILE.age,
+    height: Number(rawObj.height) > 0 ? Number(rawObj.height) : DEFAULT_NUTRITION_PROFILE.height,
+    weight: Number(rawObj.weight) > 0 ? Number(rawObj.weight) : DEFAULT_NUTRITION_PROFILE.weight,
+    activity,
+    goal: rawObj.goal === 'cut' || rawObj.goal === 'bulk' ? rawObj.goal : 'maintain',
+    proteinPerKg: Number(rawObj.proteinPerKg) > 0 ? Number(rawObj.proteinPerKg) : DEFAULT_NUTRITION_PROFILE.proteinPerKg,
+    workoutBonusKcal: Number(rawObj.workoutBonusKcal) >= 0 ? Number(rawObj.workoutBonusKcal) : DEFAULT_NUTRITION_PROFILE.workoutBonusKcal
+  };
 };
 
 const loadNutritionProfile = (): NutritionProfile => {
   try {
     const raw = safeGetStorage(NUTRITION_PROFILE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return {
-          sex: parsed.sex === 'female' ? 'female' : 'male',
-          age: Number(parsed.age) > 0 ? Number(parsed.age) : DEFAULT_NUTRITION_PROFILE.age,
-          height: Number(parsed.height) > 0 ? Number(parsed.height) : DEFAULT_NUTRITION_PROFILE.height,
-          weight: Number(parsed.weight) > 0 ? Number(parsed.weight) : DEFAULT_NUTRITION_PROFILE.weight,
-          activity: Number(parsed.activity) > 0 ? Number(parsed.activity) : DEFAULT_NUTRITION_PROFILE.activity,
-          goal: parsed.goal === 'cut' || parsed.goal === 'bulk' ? parsed.goal : 'maintain',
-          proteinPerKg: Number(parsed.proteinPerKg) > 0 ? Number(parsed.proteinPerKg) : DEFAULT_NUTRITION_PROFILE.proteinPerKg,
-          workoutBonusKcal: Number(parsed.workoutBonusKcal) >= 0 ? Number(parsed.workoutBonusKcal) : DEFAULT_NUTRITION_PROFILE.workoutBonusKcal
-        };
-      }
-    }
+    if (raw) return normalizeNutritionProfile(JSON.parse(raw));
   } catch {}
   return { ...DEFAULT_NUTRITION_PROFILE };
 };
 
 const saveNutritionProfile = (profile: NutritionProfile) => {
   safeSetStorage(NUTRITION_PROFILE_KEY, JSON.stringify(profile));
-  window.dispatchEvent(new CustomEvent('nutrition-profile-updated', { detail: profile }));
 };
 
 export interface DayNutritionNorm {
@@ -205,9 +209,9 @@ export interface DayNutritionNorm {
 }
 
 export function calculateNutritionNorm(profile: NutritionProfile, isTrainingDay: boolean): DayNutritionNorm {
-  const safeWeight = Math.max(30, Number(profile.weight) || 70);
-  const safeHeight = Math.max(120, Number(profile.height) || 175);
-  const safeAge = Math.max(12, Number(profile.age) || 30);
+  const safeWeight = Math.max(25, Number(profile.weight) || 70);
+  const safeHeight = Math.max(100, Number(profile.height) || 175);
+  const safeAge = Math.max(10, Number(profile.age) || 30);
   const safeActivity = Number(profile.activity) || 1.375;
 
   const sexOffset = profile.sex === 'male' ? 5 : -161;
@@ -215,59 +219,58 @@ export function calculateNutritionNorm(profile: NutritionProfile, isTrainingDay:
   const tdee = bmr * safeActivity;
 
   const goalFactor = profile.goal === 'cut' ? 0.85 : profile.goal === 'bulk' ? 1.15 : 1.0;
-  const restKcal = Math.max(1100, Math.round(tdee * goalFactor));
+  const restKcal = Math.max(1000, Math.round(tdee * goalFactor));
   const bonus = Math.max(0, Number(profile.workoutBonusKcal) || 0);
   const workoutKcal = restKcal + bonus;
   const targetKcal = isTrainingDay ? workoutKcal : restKcal;
 
-  const proteinRate = Math.max(0.8, Math.min(3.5, Number(profile.proteinPerKg) || 1.8));
+  const proteinRate = Math.max(0.5, Math.min(4.0, Number(profile.proteinPerKg) || 1.8));
   const protein = Math.round(safeWeight * proteinRate);
-  const fat = Math.max(25, Math.round(safeWeight * 0.9));
+  const fat = Math.max(20, Math.round(safeWeight * 0.9));
   const carbs = Math.max(0, Math.round((targetKcal - protein * 4 - fat * 9) / 4));
 
   return { bmr, restKcal, workoutKcal, targetKcal, protein, fat, carbs, isTrainingDay };
 }
 
-function useNutritionSettings() {
-  const [enabled, setEnabled] = useState<boolean>(loadNutritionEnabled);
-  const [profile, setProfile] = useState<NutritionProfile>(loadNutritionProfile);
+interface NutritionContextValue {
+  nutritionEnabled: boolean;
+  toggleNutritionEnabled: (val?: boolean) => void;
+  nutritionProfile: NutritionProfile;
+  updateNutritionProfile: (next: NutritionProfile) => void;
+}
 
-  useEffect(() => {
-    const onEnabled = (e: Event) => {
-      const detail = (e as CustomEvent<boolean>).detail;
-      setEnabled(typeof detail === 'boolean' ? detail : loadNutritionEnabled());
-    };
-    const onProfile = (e: Event) => {
-      const detail = (e as CustomEvent<NutritionProfile>).detail;
-      if (detail && typeof detail === 'object') setProfile(detail);
-      else setProfile(loadNutritionProfile());
-    };
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === NUTRITION_ENABLED_KEY) setEnabled(loadNutritionEnabled());
-      if (e.key === NUTRITION_PROFILE_KEY) setProfile(loadNutritionProfile());
-    };
-    window.addEventListener('nutrition-enabled-updated', onEnabled);
-    window.addEventListener('nutrition-profile-updated', onProfile);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener('nutrition-enabled-updated', onEnabled);
-      window.removeEventListener('nutrition-profile-updated', onProfile);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, []);
+const NutritionContext = createContext<NutritionContextValue>({
+  nutritionEnabled: true,
+  toggleNutritionEnabled: () => {},
+  nutritionProfile: DEFAULT_NUTRITION_PROFILE,
+  updateNutritionProfile: () => {}
+});
 
-  const toggleEnabled = (val?: boolean) => {
-    const next = typeof val === 'boolean' ? val : !enabled;
-    setEnabled(next);
-    saveNutritionEnabled(next);
+export const useNutrition = () => useContext(NutritionContext);
+
+export function NutritionProvider({ children }: { children: React.ReactNode }) {
+  const [nutritionEnabled, setNutritionEnabled] = useState<boolean>(loadNutritionEnabled);
+  const [nutritionProfile, setNutritionProfile] = useState<NutritionProfile>(loadNutritionProfile);
+
+  const toggleNutritionEnabled = (val?: boolean) => {
+    setNutritionEnabled(prev => {
+      const next = typeof val === 'boolean' ? val : !prev;
+      saveNutritionEnabled(next);
+      return next;
+    });
   };
 
-  const updateProfile = (next: NutritionProfile) => {
-    setProfile(next);
-    saveNutritionProfile(next);
+  const updateNutritionProfile = (next: NutritionProfile) => {
+    const normalized = normalizeNutritionProfile(next);
+    setNutritionProfile(normalized);
+    saveNutritionProfile(normalized);
   };
 
-  return { nutritionEnabled: enabled, toggleEnabled, nutritionProfile: profile, updateProfile };
+  return (
+    <NutritionContext.Provider value={{ nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile }}>
+      {children}
+    </NutritionContext.Provider>
+  );
 }
 
 const loadStoredMuscleGroups = (): string[] => {
@@ -783,7 +786,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
 // ==========================================
 function CalendarView() {
   const navigate = useNavigate();
-  const { nutritionEnabled, nutritionProfile } = useNutritionSettings();
+  const { nutritionEnabled, nutritionProfile } = useNutrition();
   const nowObj = new Date();
   const todayStr = getLocalDateString(nowObj);
   const currentRealMonth = nowObj.getMonth();
@@ -901,7 +904,7 @@ function CalendarView() {
     <div className="p-1.5 pb-24">
       <div className="flex justify-between items-center mb-3 px-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.0</span>
+          <span className="text-[11px] font-bold text-gray-400 bg-gray-100 px-2 py-1 rounded">v4.1</span>
           <div className="flex bg-gray-200 rounded-lg p-0.5">
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'matrix' ? 'bg-white shadow' : ''}`} onClick={() => setView('matrix')}>Таблиця</button>
             <button className={`px-3 py-1 rounded-md text-xs font-bold ${view === 'month' ? 'bg-white shadow' : ''}`} onClick={() => setView('month')}>Місяць</button>
@@ -1648,20 +1651,22 @@ function Timers() {
 // ==========================================
 // 8. ХАРЧУВАННЯ
 // ==========================================
+const ACTIVITY_OPTIONS = [
+  { value: 1.2, label: 'Сидячий спосіб', factor: '×1.2' },
+  { value: 1.375, label: 'Легка активність', factor: '×1.375' },
+  { value: 1.55, label: 'Помірна активність', factor: '×1.55' },
+  { value: 1.725, label: 'Висока активність', factor: '×1.725' }
+];
+
 function NutritionView() {
   const location = useLocation();
-  const nutritionSettings = useNutritionSettings();
-  const nutritionEnabled = nutritionSettings.nutritionEnabled;
-  const nutritionProfile = nutritionSettings.nutritionProfile;
-  const updateNutritionProfile = nutritionSettings.updateNutritionProfile;
-  const toggleNutrition = (val?: boolean) => nutritionSettings.toggleEnabled(val);
+  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutrition();
   const todayStr = getLocalDateString(new Date());
 
   const [selectedDate, setSelectedDate] = useState<string>(() => (location.state as any)?.date || todayStr);
   const [subTab, setSubTab] = useState<'log' | 'custom' | 'profile'>('log');
   const [entryMode, setEntryMode] = useState<'custom' | 'barcode' | 'manual'>('custom');
 
-  // Локальні рядкові стани полів профілю для плавного редагування без скидання
   const [ageInput, setAgeInput] = useState<string>(() => String(nutritionProfile.age));
   const [heightInput, setHeightInput] = useState<string>(() => String(nutritionProfile.height));
   const [weightInput, setWeightInput] = useState<string>(() => String(nutritionProfile.weight));
@@ -1980,7 +1985,7 @@ function NutritionView() {
         <h2 className="text-2xl font-bold">Харчування</h2>
         <button
           type="button"
-          onClick={() => toggleNutrition()}
+          onClick={() => toggleNutritionEnabled()}
           className={`px-3 py-1.5 rounded-full text-xs font-bold border transition-colors ${
             nutritionEnabled
               ? 'bg-emerald-600 text-white border-emerald-600'
@@ -1999,7 +2004,7 @@ function NutritionView() {
           </p>
           <button
             type="button"
-            onClick={() => toggleNutrition(true)}
+            onClick={() => toggleNutritionEnabled(true)}
             className="w-full py-3 bg-blue-600 text-white rounded-xl font-bold text-sm shadow-sm"
           >
             Увімкнути розрахунок КБЖУ
@@ -2353,8 +2358,8 @@ function NutritionView() {
                     type="text"
                     inputMode="numeric"
                     value={ageInput}
-                    onChange={e => handleNumericField(e.target.value, setAgeInput, 'age', 12)}
-                    onBlur={() => handleNumericBlur(ageInput, setAgeInput, nutritionProfile.age, 12, 'age')}
+                    onChange={e => handleNumericField(e.target.value, setAgeInput, 'age', 10)}
+                    onBlur={() => handleNumericBlur(ageInput, setAgeInput, nutritionProfile.age, 10, 'age')}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
@@ -2364,8 +2369,8 @@ function NutritionView() {
                     type="text"
                     inputMode="numeric"
                     value={heightInput}
-                    onChange={e => handleNumericField(e.target.value, setHeightInput, 'height', 120)}
-                    onBlur={() => handleNumericBlur(heightInput, setHeightInput, nutritionProfile.height, 120, 'height')}
+                    onChange={e => handleNumericField(e.target.value, setHeightInput, 'height', 100)}
+                    onBlur={() => handleNumericBlur(heightInput, setHeightInput, nutritionProfile.height, 100, 'height')}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
@@ -2375,8 +2380,8 @@ function NutritionView() {
                     type="text"
                     inputMode="decimal"
                     value={weightInput}
-                    onChange={e => handleNumericField(e.target.value, setWeightInput, 'weight', 30)}
-                    onBlur={() => handleNumericBlur(weightInput, setWeightInput, nutritionProfile.weight, 30, 'weight')}
+                    onChange={e => handleNumericField(e.target.value, setWeightInput, 'weight', 25)}
+                    onBlur={() => handleNumericBlur(weightInput, setWeightInput, nutritionProfile.weight, 25, 'weight')}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
@@ -2384,16 +2389,22 @@ function NutritionView() {
 
               <div className="text-xs">
                 <label className="text-[10px] font-bold text-gray-500 uppercase block mb-1">Побутова активність</label>
-                <select
-                  value={String(nutritionProfile.activity)}
-                  onChange={e => patchProfile({ activity: Number(e.target.value) })}
-                  className="w-full p-2.5 border rounded-lg bg-gray-50 font-medium"
-                >
-                  <option value="1.2">Сидячий спосіб життя (×1.2)</option>
-                  <option value="1.375">Легка активність (×1.375)</option>
-                  <option value="1.55">Помірна активність (×1.55)</option>
-                  <option value="1.725">Висока активність (×1.725)</option>
-                </select>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {ACTIVITY_OPTIONS.map(opt => {
+                    const isSelected = Math.abs(nutritionProfile.activity - opt.value) < 0.001;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => patchProfile({ activity: opt.value })}
+                        className={`p-2 rounded-xl border text-left transition-colors ${isSelected ? 'bg-blue-600 text-white border-blue-600' : 'bg-gray-50 text-gray-700 border-gray-200'}`}
+                      >
+                        <div className="text-[11px] font-bold leading-tight">{opt.label}</div>
+                        <div className={`text-[10px] font-mono ${isSelected ? 'text-blue-100' : 'text-gray-400'}`}>{opt.factor}</div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
@@ -2419,8 +2430,8 @@ function NutritionView() {
                     type="text"
                     inputMode="decimal"
                     value={proteinInput}
-                    onChange={e => handleNumericField(e.target.value, setProteinInput, 'proteinPerKg', 0.8)}
-                    onBlur={() => handleNumericBlur(proteinInput, setProteinInput, nutritionProfile.proteinPerKg, 0.8, 'proteinPerKg')}
+                    onChange={e => handleNumericField(e.target.value, setProteinInput, 'proteinPerKg', 0.5)}
+                    onBlur={() => handleNumericBlur(proteinInput, setProteinInput, nutritionProfile.proteinPerKg, 0.5, 'proteinPerKg')}
                     className="w-full p-2 border rounded-lg bg-gray-50 font-mono"
                   />
                 </div>
@@ -2544,6 +2555,7 @@ function UserGuideModal({ onClose }: { onClose: () => void }) {
 }
 
 function DataSync() {
+  const { nutritionEnabled, toggleNutritionEnabled, nutritionProfile, updateNutritionProfile } = useNutrition();
   const [csvPeriod, setCsvPeriod] = useState<'all' | '30' | '7'>('all');
   const [copyStatus, setCopyStatus] = useState('');
   const [showGuide, setShowGuide] = useState(false);
@@ -2630,8 +2642,8 @@ function DataSync() {
       foods: await db.foods.toArray(),
       foodLogs: await db.foodLogs.toArray(),
       muscleGroups: loadStoredMuscleGroups(),
-      nutritionEnabled: loadNutritionEnabled(),
-      nutritionProfile: loadNutritionProfile()
+      nutritionEnabled,
+      nutritionProfile
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
@@ -2652,8 +2664,8 @@ function DataSync() {
         }
         if (!window.confirm('Замінити всі поточні дані на дані з файлу?')) return;
         if (Array.isArray(data.muscleGroups)) saveStoredMuscleGroups(data.muscleGroups);
-        if (typeof data.nutritionEnabled === 'boolean') saveNutritionEnabled(data.nutritionEnabled);
-        if (data.nutritionProfile && typeof data.nutritionProfile === 'object') saveNutritionProfile(data.nutritionProfile);
+        if (typeof data.nutritionEnabled === 'boolean') toggleNutritionEnabled(data.nutritionEnabled);
+        if (data.nutritionProfile && typeof data.nutritionProfile === 'object') updateNutritionProfile(data.nutritionProfile);
 
         await db.transaction('rw', db.exercises, db.workouts, db.scheduled, db.history, db.foods, db.foodLogs, async () => {
           await db.exercises.clear();
@@ -2764,40 +2776,42 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <BrowserRouter basename="/w_jornal">
-        <TimerProvider>
-          <div className="min-h-screen bg-gray-50 font-sans">
-            <Routes>
-              <Route path="/" element={<CalendarView />} />
-              <Route path="/workouts" element={<Workouts />} />
-              <Route path="/exercises" element={<Exercises />} />
-              <Route path="/timer" element={<Timers />} />
-              <Route path="/nutrition" element={<NutritionView />} />
-              <Route path="/data" element={<DataSync />} />
-            </Routes>
-            <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
-              <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
-              </NavLink>
-              <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
-              </NavLink>
-              <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
-              </NavLink>
-              <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
-              </NavLink>
-              <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
-              </NavLink>
-              <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
-                <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
-              </NavLink>
-            </nav>
-          </div>
-        </TimerProvider>
-      </BrowserRouter>
+      <NutritionProvider>
+        <BrowserRouter basename="/w_jornal">
+          <TimerProvider>
+            <div className="min-h-screen bg-gray-50 font-sans">
+              <Routes>
+                <Route path="/" element={<CalendarView />} />
+                <Route path="/workouts" element={<Workouts />} />
+                <Route path="/exercises" element={<Exercises />} />
+                <Route path="/timer" element={<Timers />} />
+                <Route path="/nutrition" element={<NutritionView />} />
+                <Route path="/data" element={<DataSync />} />
+              </Routes>
+              <nav className="fixed bottom-0 w-full bg-white border-t flex justify-between px-1 py-3 pb-6 shadow-[0_-5px_15px_-10px_rgba(0,0,0,0.1)] z-50">
+                <NavLink to="/" end className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <CalendarIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">План</span>
+                </NavLink>
+                <NavLink to="/workouts" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <Activity size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Тренування</span>
+                </NavLink>
+                <NavLink to="/exercises" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <Dumbbell size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Вправи</span>
+                </NavLink>
+                <NavLink to="/timer" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <TimerIcon size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Таймер</span>
+                </NavLink>
+                <NavLink to="/nutrition" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <Utensils size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Харчування</span>
+                </NavLink>
+                <NavLink to="/data" className={({ isActive }) => `flex flex-col items-center w-1/6 ${isActive ? 'text-blue-600' : 'text-gray-500'}`}>
+                  <Settings size={20} /><span className="text-[8px] mt-1 font-bold uppercase truncate max-w-full">Дані</span>
+                </NavLink>
+              </nav>
+            </div>
+          </TimerProvider>
+        </BrowserRouter>
+      </NutritionProvider>
     </ErrorBoundary>
   );
 }
